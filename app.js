@@ -63,13 +63,13 @@ const syn = window.speechSynthesis;
 let voices = [];
 const loadV = () => { try { voices = syn ? syn.getVoices() : []; } catch (e) {} };
 if (syn) { loadV(); syn.onvoiceschanged = loadV; }
-function say(t, lang, cb) {
+function say(t, lang, cb, rate) {
   if (!syn) { toast('이 브라우저는 음성을 지원하지 않아요'); cb && cb(); return; }
   const u = new SpeechSynthesisUtterance(plain(t));
   lang = lang || S.acc; u.lang = lang;
   const v = voices.find(v => v.lang.replace('_', '-') === lang) || voices.find(v => v.lang.startsWith(lang.slice(0, 2)));
   if (v) u.voice = v;
-  u.rate = lang.startsWith('ko') ? 1.05 : S.rate;
+  u.rate = rate || (lang.startsWith('ko') ? 1.05 : S.rate);
   u.onend = u.onerror = () => cb && cb();
   syn.speak(u);
 }
@@ -279,6 +279,59 @@ ${done ? `<div style="margin-top:14px" class="exs"><b>${esc(x.w)}</b> [${esc(x.p
 <button class="pri" data-act="qnext" style="width:100%;margin-top:14px">다음 문제 →</button>` : ''}</div>`;
 }
 
+// ---------- 듣기 퀴즈 ----------
+const LQ = {lv:'basic', day:0, mode:'word', n:10, items:null, i:0, score:0, picked:null, wrongs:[], plays:0};
+function startListen() {
+  let pool = LQ.lv === 'wrong' ? W.filter(x => S.wrong[x.w]) : W.filter(x => (LQ.lv === 'all' || x.lv === LQ.lv) && (LQ.lv !== 'basic' || !LQ.day || x.day === LQ.day));
+  if (pool.length < 4) { toast('문제를 낼 단어가 부족해요'); return; }
+  pool = shuffle(pool).sort((a, b) => box(a.w) - box(b.w)).slice(0, LQ.n);
+  LQ.items = shuffle(pool).map(x => { const mode = LQ.mode === 'mix' ? (Math.random() < .5 ? 'word' : 'sent') : LQ.mode; const all = shuffle([x, ...distract(x, 3, mode === 'word')]); return {x, mode, all, ans:all.indexOf(x)}; });
+  LQ.i = 0; LQ.score = 0; LQ.picked = null; LQ.wrongs = [];
+  render(); playLQ();
+}
+const lqText = it => it.mode === 'word' ? it.x.w : it.x.ex;
+function playLQ(slow) {
+  const it = LQ.items && LQ.items[LQ.i]; if (!it) return;
+  hush(); LQ.plays++;
+  const r = slow ? Math.max(0.5, S.rate - 0.3) : null;
+  if (it.mode === 'word') say(it.x.w, null, () => setTimeout(() => say(it.x.w, null, null, r), 500), r);
+  else say(it.x.ex, null, null, r);
+}
+function vListen() {
+  if (!LQ.items) return `<h2>듣기 퀴즈</h2>
+<p class="mute">화면에 영어가 나오지 않아요. 오직 귀로만 듣고 뜻을 고르세요. 토익 LC처럼 소리만으로 바로 뜻이 떠오르게 만드는 연습이에요.</p>
+<div class="card" style="max-width:720px">
+ <h3>유형</h3><div class="row">${[['word', '단어 듣기 → 뜻'], ['sent', '문장 듣기 → 해석'], ['mix', '섞어서']].map(([k, v]) => `<button class="chip ${LQ.mode === k ? 'on' : ''}" data-act="lqmode" data-v="${k}">${v}</button>`).join('')}</div>
+ <h3 style="margin-top:18px">범위</h3><div class="row">${lvChips(LQ.lv, 'lqlv', [['all', '전체'], ['wrong', '오답만']])}</div>
+ ${LQ.lv === 'basic' ? `<div style="margin-top:10px">${daySel('lqday', LQ.day)}</div>` : ''}
+ <h3 style="margin-top:18px">문제 수</h3><div class="row">${[10, 20, 30].map(n => `<button class="chip ${LQ.n === n ? 'on' : ''}" data-act="lqn" data-v="${n}">${n}문제</button>`).join('')}</div>
+ <p class="small mute">발음 국가(미국·영국·호주·캐나다)는 설정에서 바꿀 수 있어요. 단축키: R 다시 듣기 · S 천천히 · A~D 답 고르기 · Enter 다음</p>
+ <button class="pri" data-act="lqstart" style="margin-top:8px;width:100%">🎧 듣기 시작</button>
+</div>`;
+  if (LQ.i >= LQ.items.length) {
+    const p = Math.round(LQ.score / LQ.items.length * 100);
+    return `<h2>듣기 퀴즈 결과</h2><div class="card" style="max-width:720px">
+<div class="stat" style="font-size:56px">${LQ.score} / ${LQ.items.length}</div><p class="mute">정답률 ${p}% · 다시 듣기 ${LQ.plays - LQ.items.length}번 ${p >= 90 ? '— 귀가 트였어요!' : '— 틀린 단어는 전체 암기에서 틀어두기로 반복해 보세요.'}</p>
+${LQ.wrongs.length ? `<h3>못 알아들은 것</h3><div class="list">${LQ.wrongs.map(it => `<div class="li" style="background:var(--soft)">${boxDot(it.x.w)}<div><span class="en">${esc(it.x.w)}</span> <span class="small mute">[${esc(it.x.pr)}]</span>${it.mode === 'sent' ? `<div class="small">${hl(it.x.ex)}</div>` : ''}</div><div>${esc(it.mode === 'sent' ? it.x.exKo : it.x.ko)}</div>${sayBtn(lqText(it), '🔊')}</div>`).join('')}</div>` : '<p>전부 알아들었어요! 🎉</p>'}
+<div class="row" style="margin-top:16px">${LQ.wrongs.length ? '<button class="hot" data-act="lqretry">틀린 것만 다시</button>' : ''}<button class="pri" data-act="lqstart">같은 설정으로 다시</button><button data-act="lqreset">설정 바꾸기</button></div></div>`;
+  }
+  const it = LQ.items[LQ.i], x = it.x, done = LQ.picked != null;
+  const opts = it.all.map(o => esc(it.mode === 'word' ? o.ko : o.exKo));
+  return `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${it.mode === 'word' ? '단어 듣기' : '문장 듣기'}</h2><span class="mute">${LQ.i + 1}/${LQ.items.length} · 맞힌 개수 ${LQ.score}</span></div>
+<div class="prog" style="margin:10px 0 16px"><i style="width:${LQ.i / LQ.items.length * 100}%"></i></div>
+<div class="card" style="max-width:720px;margin:auto">
+ <div style="text-align:center">
+  <div class="pic" style="font-size:72px">${done ? x.pic : '🎧'}</div>
+  <div class="row" style="justify-content:center"><button class="pri" data-act="lqplay" style="font-size:20px;padding:12px 24px">🔊 다시 듣기 (R)</button><button data-act="lqslow">🐢 천천히 (S)</button></div>
+  <p class="mute small">${it.mode === 'word' ? '들리는 단어의 뜻을 고르세요' : '들리는 문장의 알맞은 해석을 고르세요'}</p>
+  ${done ? (it.mode === 'word' ? `<div class="word" style="font-size:40px">${esc(x.w)}</div><p class="mute">[${esc(x.pr)}] ${esc(x.pos)}</p>` : `<p class="qtext">${hl(x.ex)}</p>`) : ''}
+ </div>
+ <div style="margin-top:14px">${optsHTML(opts, LQ.picked, it.ans, 'lqpick')}</div>
+ ${done ? `<div style="margin-top:14px" class="exs"><b>${esc(x.w)}</b> ${esc(x.ko)}<div class="small" style="margin-top:6px">💡 ${esc(x.mn)}</div>${it.mode === 'word' ? `<div class="small mute" style="margin-top:4px">${hl(x.ex)} ${sayBtn(x.ex, '🔊')}</div>` : ''}</div>
+ <button class="pri" data-act="lqnext" style="width:100%;margin-top:14px">다음 문제 →</button>` : ''}
+</div>`;
+}
+
 // ---------- 문법 ----------
 const G = {};  // 문제별 선택 기록 (화면용)
 function vGrammar(id) {
@@ -388,13 +441,13 @@ function vPrefs() {
 }
 
 // ---------- 라우터 ----------
-const NAV = ['home', 'learn', 'list', 'quiz', 'grammar', 'mock', 'notes', 'prefs'];
+const NAV = ['home', 'learn', 'list', 'quiz', 'listen', 'grammar', 'mock', 'notes', 'prefs'];
 function render() {
   const h = location.hash.slice(1) || 'home';
   const base = h.startsWith('grammar') ? 'grammar' : NAV.includes(h) ? h : 'home';
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + base));
   if (base !== 'mock') clearInterval(M.timer);
-  const v = {home:vHome, learn:vLearn, list:vList, quiz:vQuiz, grammar:() => vGrammar(h.slice(8)), mock:vMock, notes:vNotes, prefs:vPrefs}[base];
+  const v = {home:vHome, learn:vLearn, list:vList, quiz:vQuiz, listen:vListen, grammar:() => vGrammar(h.slice(8)), mock:vMock, notes:vNotes, prefs:vPrefs}[base];
   app.innerHTML = v();
 }
 let lastBase = '';
@@ -430,6 +483,16 @@ app.addEventListener('click', e => {
     case 'qreset': Q.items = null; render(); break;
     case 'qretry': { const ws = Q.wrongs; Q.items = shuffle(ws).map(x => makeQ(x, Q.type === 'mix' ? shuffle(Object.keys(QT))[0] : Q.type)); Q.i = 0; Q.score = 0; Q.picked = null; Q.wrongs = []; render(); autoQ(); break; }
     case 'qpick': { if (Q.picked != null) return; const it = Q.items[Q.i]; Q.picked = +v; const ok = +v === it.ans; if (ok) Q.score++; else Q.wrongs.push(it.x); grade(it.x, ok); render(); if (it.type === 'blank') say(it.x.ex); break; }
+    case 'lqmode': LQ.mode = v; render(); break;
+    case 'lqlv': LQ.lv = v; render(); break;
+    case 'lqn': LQ.n = +v; render(); break;
+    case 'lqstart': startListen(); scrollTo(0, 0); break;
+    case 'lqreset': LQ.items = null; hush(); render(); break;
+    case 'lqplay': playLQ(); break;
+    case 'lqslow': playLQ(true); break;
+    case 'lqpick': { if (LQ.picked != null) return; const it = LQ.items[LQ.i]; LQ.picked = +v; const ok = +v === it.ans; if (ok) LQ.score++; else LQ.wrongs.push(it); grade(it.x, ok); render(); break; }
+    case 'lqnext': LQ.i++; LQ.picked = null; render(); playLQ(); scrollTo(0, 0); break;
+    case 'lqretry': { const ws = LQ.wrongs; LQ.items = shuffle(ws).map(it => { const all = shuffle([it.x, ...distract(it.x, 3, it.mode === 'word')]); return {x:it.x, mode:it.mode, all, ans:all.indexOf(it.x)}; }); LQ.i = 0; LQ.score = 0; LQ.picked = null; LQ.wrongs = []; render(); playLQ(); break; }
     case 'qnext': Q.i++; Q.picked = null; render(); autoQ(); scrollTo(0, 0); break;
     case 'gpick': gPick(el.dataset.k, +v); break;
     case 'greset': GRAMMAR.find(g => g.id === v).q.forEach((_, i) => delete G[v + ':' + i]); render(); break;
@@ -456,6 +519,7 @@ app.addEventListener('change', e => {
   if (id === 'lday') { L.day = +t.value; buildDeck(); render(); }
   if (id === 'tday') { T.day = +t.value; render(); }
   if (id === 'qday') { Q.day = +t.value; }
+  if (id === 'lqday') { LQ.day = +t.value; }
   if (id === 'goal') { S.goalDays = +t.value; S.plan = null; save(); toast(`하루 ${S.goalDays}과로 바꿨어요`); }
   if (id === 'lth') { L.th = t.value; buildDeck(); render(); }
   if (id === 'lf') { L.f = t.value; buildDeck(); render(); }
@@ -475,11 +539,15 @@ addEventListener('keydown', e => {
     if (e.key === ' ') { e.preventDefault(); L.flip = !L.flip; render(); }
     if (L.flip && '123'.includes(e.key)) rateCard(+e.key - 1);
   }
-  if ((h === 'quiz' && Q.items && Q.picked == null) || (h === 'mock' && M.qs && M.picked == null)) {
+  if (h === 'listen' && LQ.items && LQ.i < LQ.items.length) {
+    if (e.key.toLowerCase() === 'r') { playLQ(); return; }
+    if (e.key.toLowerCase() === 's') { playLQ(true); return; }
+  }
+  if ((h === 'listen' && LQ.items && LQ.picked == null) || (h === 'quiz' && Q.items && Q.picked == null) || (h === 'mock' && M.qs && M.picked == null)) {
     const i = 'abcd1234'.indexOf(e.key.toLowerCase()) % 4;
     if (i >= 0 && 'abcd1234'.includes(e.key.toLowerCase())) { const b = app.querySelectorAll('.opt')[i]; b && b.click(); }
   }
-  if (e.key === 'Enter') { const n = app.querySelector('[data-act=qnext],[data-act=mnext]'); if (n) { e.preventDefault(); n.click(); } }
+  if (e.key === 'Enter') { const n = app.querySelector('[data-act=qnext],[data-act=mnext],[data-act=lqnext]'); if (n) { e.preventDefault(); n.click(); } }
 });
 function confirmBox(msg, yes) {
   const d = document.createElement('div'); d.className = 'dlg';
