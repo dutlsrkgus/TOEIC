@@ -2,6 +2,7 @@
 *.pdf
 *.xlsx
 
-# 노랭이 단어 데이터 (출판사 자료)
+# 파랭이 단어 데이터 (출판사 자료)
 norangi.js
 norangi_ex.js
+paraengi_password.txt
