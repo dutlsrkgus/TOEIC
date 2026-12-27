@@ -29,7 +29,8 @@ const KEY = 'toeic900-v1';
 const DEF = {box:{}, wrong:{}, star:{}, gw:{}, gok:{}, days:{}, mock:[], rate:0.9, acc:'en-US', daily:20, dday:'', autoSay:true, dayDone:{}, plan:null, goalDays:2, course:'nor'};
 let S = {...DEF};
 const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v) S = {...DEF, ...v}; return !!v; } catch (e) { return false; } };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const save = () => { store(); SYNC.changed(S); };
 
 // ---------- 도우미 ----------
 const $ = id => document.getElementById(id);
@@ -131,7 +132,7 @@ function grade(word, ok) {
 // ---------- 파랭이 열기 ----------
 const lockCard = () => `<section class="card" id="lock" style="margin-bottom:20px;border:3px solid var(--blue)">
  <h3>🔒 파랭이 코스 열기</h3><p style="margin:0 0 12px">30일 · 1,222단어 (하루 약 40단어). 비밀번호는 이 기기에서 한 번만 입력하면 돼요.</p>
- <form id="lockf" class="row"><input id="lockpw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxx-xxxx-xxxx" aria-label="파랭이 비밀번호" style="flex:1;min-width:180px"><button class="pri" id="lockb">열기</button></form>
+ <form id="lockf" class="row"><input id="lockpw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="비밀번호" aria-label="파랭이 비밀번호" style="flex:1;min-width:180px"><button class="pri" id="lockb">열기</button></form>
  <p id="lockm" class="small" role="status" style="margin:8px 0 0;color:var(--bad)"></p></section>`;
 const lockLink = () => hasNor ? '' : '<a href="#home"><button class="chip">🔒 파랭이 열기</button></a>';
 app.addEventListener('submit', async e => {
@@ -170,7 +171,7 @@ function vHome() {
 ${hasNor ? '' : lockCard()}
 <section class="hero">
  <div>
-  ${coBtn}<p class="tag">오늘의 목표 · 하루 ${goal}과</p>
+  ${syncChip()}${coBtn}<p class="tag">오늘의 목표 · 하루 ${goal}과</p>
   <h1>${p.length ? `오늘은 ${co === 'nor' ? '파랭이 ' : ''}DAY ${p.map(short).join(' · DAY ')}` : `${title} ${all.length}일 완주! 🎉`}</h1>
   <p>${pace}</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));margin:16px 0">${p.map(planCard).join('')}</div>
@@ -466,7 +467,7 @@ function mPick(v) {
   const ok = v === q.ans; if (ok) M.score++;
   if (q.w) grade(byW[q.w], ok);
   if (q.gk) { if (ok) { S.gok[q.gk] = 1; delete S.gw[q.gk]; } else S.gw[q.gk] = (S.gw[q.gk] || 0) + 1; save(); }
-  if (M.i === M.qs.length - 1) { S.mock.push({d:today(), s:M.score, n:M.qs.length, t:Math.round(M.times.reduce((a, b) => a + b, 0) / M.times.length)}); S.mock = S.mock.slice(-10); save(); }
+  if (M.i === M.qs.length - 1) { S.mock.push({at:Date.now(), d:today(), s:M.score, n:M.qs.length, t:Math.round(M.times.reduce((a, b) => a + b, 0) / M.times.length)}); S.mock = S.mock.slice(-10); save(); }
   render();
 }
 function vMock() {
@@ -559,6 +560,35 @@ function vNotes() {
   return `<h2>오답노트</h2><div class="row" style="margin-bottom:16px">${tabs.map(t => `<button class="chip ${NT === t[0] ? 'on' : ''}" data-act="ntab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body}`;
 }
 
+// ---------- 기기 연동 ----------
+const SYNC_ERR = {token:'토큰이 맞지 않거나 만료됐어요. 새 토큰으로 다시 연결해 주세요.', scope:'토큰에 gist 권한이 없거나 GitHub가 요청을 거절했어요. 잠시 뒤에도 그대로면 새 토큰으로 연결해 주세요.', format:'저장된 기록을 읽지 못했어요. 이 기기의 기록은 그대로 있어요.', net:'인터넷에 연결되면 다시 맞출게요. 이 기기의 기록은 그대로 있어요.'};
+const syncText = () => SYNC.status === 'ok' ? `☁️ 연동됨 · ${new Date(SYNC.at).toLocaleTimeString('ko-KR', {hour:'numeric', minute:'2-digit'})}에 맞춤` : SYNC.status ? '⚠️ ' + SYNC_ERR[SYNC.status] : '☁️ 기록을 맞추는 중…';
+const syncChip = () => `<a href="#prefs" class="small" id="syncchip" style="display:inline-block;margin-bottom:10px">${SYNC.token ? syncText() : '☁️ 휴대폰·컴퓨터 기록 연동하기'}</a>`;
+const syncCard = () => `<div class="card" id="synccard"><h3>휴대폰·컴퓨터 기록 연동</h3>${SYNC.token ? `<p id="syncst" role="status">${syncText()}</p><p class="small mute">공부하면 자동으로 저장되고, 다른 기기에서 화면을 열면 자동으로 합쳐져요.</p><div class="row"><button class="pri" data-act="syncnow">지금 맞추기</button><button data-act="syncoff">이 기기 연동 해제</button></div>`
+ : `<p class="small">두 기기에서 <b>같은 GitHub 계정</b>으로 한 번씩만 해 주세요.</p><ol class="small" style="padding-left:1.3em">
+ <li><a href="https://github.com/settings/tokens/new?scopes=gist&description=toeic-sync" target="_blank" rel="noopener">GitHub 토큰 만들기</a>를 열고 로그인해요.</li>
+ <li><b>gist</b>만 체크된 것을 확인하고, 만료 기간(Expiration)을 시험 뒤로 정해요.</li>
+ <li>맨 아래 <b>Generate token</b>을 누르고, <b>ghp_</b>로 시작하는 글자를 복사해 아래에 붙여 넣어요.</li></ol>
+ <form id="syncf" class="row"><input id="synctk" type="password" autocomplete="off" placeholder="ghp_…" aria-label="GitHub 토큰" style="flex:1;min-width:160px"><button class="pri" id="syncb">연결</button></form><p id="syncm" class="small" role="status" style="color:var(--bad)"></p>
+ <p class="small mute">기록은 본인 GitHub의 secret gist에 저장돼요. 목록에는 안 나오지만 주소를 아는 사람은 볼 수 있어요. 토큰은 이 기기에만 저장되니 다른 사람에게 보내지 마세요.</p>`}</div>`;
+app.addEventListener('submit', async e => {
+  if (e.target.id !== 'syncf') return;
+  e.preventDefault();
+  const tk = $('synctk').value.trim(), m = $('syncm'), b = $('syncb');
+  if (!tk) { m.textContent = '토큰을 붙여 넣어 주세요.'; return; }
+  b.disabled = true; b.textContent = '연결 중…'; m.textContent = '';
+  try { await SYNC.connect(tk); render(); toast('기록을 연동했어요'); }
+  catch (err) { b.disabled = false; b.textContent = '연결'; m.textContent = SYNC_ERR[err.code === 401 ? 'token' : err.code ? 'scope' : 'net']; }
+});
+// 다른 기기의 기록이 합쳐졌을 때: 저장하고, 입력·재생 중이 아니면 화면을 새로 그려요
+SYNC.onMerge = () => {
+  store();
+  [...lvDays('basic'), ...lvDays('nor')].forEach(d => { if (!S.dayDone[d] && dayWords(d).every(x => known(x.w))) S.dayDone[d] = today(); });
+  save();
+  if (!T.playing && !/INPUT|SELECT/.test(document.activeElement.tagName) && !document.querySelector('.dlg')) render();
+};
+SYNC.onStatus = () => { if ($('syncst')) $('syncst').textContent = syncText(); if ($('syncchip') && SYNC.token) $('syncchip').textContent = syncText(); };
+
 // ---------- 설정 ----------
 function vPrefs() {
   const acc = [['en-US', '미국'], ['en-GB', '영국'], ['en-AU', '호주'], ['en-CA', '캐나다']];
@@ -572,8 +602,8 @@ function vPrefs() {
 <div class="card"><h3>목표</h3>
  <label>하루 목표 (DAY)<br><select id="goal">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${S.goalDays === n ? 'selected' : ''}>하루 ${n}과 (${course() === 'nor' ? '약 ' + n * 40 : n * 20}단어)</option>`).join('')}</select></label>
  <label style="display:block;margin-top:12px">토익 시험일 (D-day)<br><input id="dday" type="date" value="${esc(S.dday)}"></label>
- <p class="small mute">학습 기록은 이 기기의 브라우저에만 저장돼요.</p>
- <button data-act="resetask" style="background:var(--bad);color:#fff;margin-top:8px">학습 기록 초기화</button></div></div>`;
+ <button data-act="resetask" style="background:var(--bad);color:#fff;margin-top:8px">학습 기록 초기화</button></div>
+${syncCard()}</div>`;
 }
 
 // ---------- 라우터 ----------
@@ -644,6 +674,8 @@ app.addEventListener('click', e => {
     case 'mnext': if (moveQ(M, M.qs, 1)) { mTimer(); render(); } break;
     case 'mprev': clearInterval(M.timer); if (M.picked == null && M.qs[M.i]) M.qs[M.i].left = M.left; moveQ(M, M.qs, -1); break;
     case 'course': S.course = v; save(); setCourse(); render(); break;
+    case 'syncnow': SYNC.status = ''; SYNC.onStatus(); SYNC.run(); break;
+    case 'syncoff': SYNC.disconnect(); render(); toast('이 기기의 연동을 해제했어요. 기록은 남아 있어요'); break;
     case 'trtab': p2run++; hush(); TR.tab = v; render(); scrollTo(0, 0); break;
     case 'trvoca': L.lv = 'lv900'; L.day = 0; L.th = '2026 트렌드'; L.f = 'all'; L.init = 1; buildDeck(); location.hash = 'learn'; break;
     case 'p6pick': TR.a6[TR.p6 + ':' + el.dataset.k] = +v; tick(); render(); break;
@@ -660,7 +692,7 @@ app.addEventListener('click', e => {
     case 'nquiz': Q.lv = v; Q.type = 'mix'; startQuiz(); break;
     case 'nclear': S[v] = {}; save(); render(); toast('비웠어요'); break;
     case 'acc': S.acc = v; save(); render(); say('Welcome to the TOEIC listening test.'); break;
-    case 'resetask': confirmBox('학습 기록(외운 단어, 오답, 별표, 실전 기록)을 모두 지울까요?', () => { const keep = {rate:S.rate, acc:S.acc, daily:S.daily, dday:S.dday, autoSay:S.autoSay, course:S.course}; S = {...DEF, box:{}, wrong:{}, star:{}, gw:{}, gok:{}, days:{}, mock:[], dayDone:{}, plan:null, goalDays:S.goalDays, ...keep}; L.deck = []; L.i = 0; L.init = 0; L.day = 0; save(); render(); toast('초기화했어요'); }); break;
+    case 'resetask': confirmBox('학습 기록(외운 단어, 오답, 별표, 실전 기록)을 모두 지울까요?' + (SYNC.token ? ' 연동된 다른 기기의 기록도 함께 지워져요.' : ''), () => { const keep = {rate:S.rate, acc:S.acc, daily:S.daily, dday:S.dday, autoSay:S.autoSay, course:S.course}; S = {...DEF, box:{}, wrong:{}, star:{}, gw:{}, gok:{}, days:{}, mock:[], dayDone:{}, plan:null, goalDays:S.goalDays, ...keep}; L.deck = []; L.i = 0; L.init = 0; L.day = 0; save(); render(); toast('초기화했어요'); }); break;
   }
 });
 app.addEventListener('input', e => {
@@ -716,6 +748,6 @@ function confirmBox(msg, yes) {
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({S}));
 const setCourse = () => { T.lv = Q.lv = LQ.lv = course(); T.day = Q.day = LQ.day = 0; Q.items = LQ.items = null; L.init = 0; L.th = ''; L.deck = []; L.i = 0; };
-const boot = d => { if (!load() && d && d.S) S = {...DEF, ...d.S}; setCourse(); lastBase = location.hash.slice(1); render(); };
+const boot = d => { if (!load() && d && d.S) S = {...DEF, ...d.S}; setCourse(); lastBase = location.hash.slice(1); SYNC.start(S); render(); };
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data || {});
 }
