@@ -419,14 +419,76 @@ ${LQ.wrongs.length ? `<h3>못 알아들은 것</h3><div class="list">${LQ.wrongs
 
 // ---------- 문법 ----------
 const G = {};  // 문제별 선택 기록 (화면용)
+const gCards = g => `<div class="grid">${g.q.map((q, i) => { const k = g.id + ':' + i, p = G[k]; return `<div class="card"><p class="qtext" style="font-size:18px">${i + 1}. ${esc(q[0])}</p>${optsHTML(q[1].map(esc), p, q[2], 'gpick" data-k="' + k)}
+ ${p != null ? `<div class="exs small" style="margin-top:10px">${p === q[2] ? '⭕ 정답!' : '❌ 정답은 ' + 'ABCD'[q[2]]} — ${esc(q[3])}</div>` : ''}</div>`; }).join('')}</div>`;
+
+// ---------- 문법 총정리 8강 (정리 → 암기 → 문제) ----------
+// 암기 기록은 S.box에 'lec:'을 붙여 저장해서 기기 연동에도 함께 들어가요
+const LC = {id:'', tab:'note', hide:true, items:null, m:0, i:0, picked:null, miss:0};
+const memKey = (g, m, c) => 'lec:' + g.id + ':' + m + ':' + c[0];
+const memOk = (g, m) => g.mem[m].c.filter(c => box(memKey(g, m, c))).length;
+const memAll = g => g.mem.reduce((n, d) => n + d.c.length, 0);
+const memDone = g => g.mem.reduce((n, _, m) => n + memOk(g, m), 0);
+function startMem(m) {
+  const g = LECTURE.find(x => x.id === LC.id), d = g.mem[m];
+  LC.m = m; LC.i = 0; LC.miss = 0; LC.picked = null;
+  LC.items = shuffle(d.c).sort((a, b) => box(memKey(g, m, a)) - box(memKey(g, m, b))).map(c => memQ(d, c));
+}
+const memQ = (d, c) => { const opts = shuffle([c[1], ...shuffle([...new Set(d.c.map(x => x[1]))].filter(x => x !== c[1])).slice(0, 3)]); return {c, opts, ans:opts.indexOf(c[1])}; };
+function memPick(v) {
+  const g = LECTURE.find(x => x.id === LC.id), it = LC.items && LC.items[LC.i];
+  if (!it || LC.picked != null) return;
+  const k = memKey(g, LC.m, it.c); LC.picked = v;
+  if (v === it.ans) S.box[k] = Math.min(3, box(k) + 1);
+  else { S.box[k] = 0; LC.miss++; LC.items.push(memQ(g.mem[LC.m], it.c)); }  // 틀리면 맨 뒤에 한 번 더
+  tick(); render();
+}
+function vMem(g) {
+  if (!LC.items) return `<div class="row" style="margin-bottom:12px"><span class="mute small" style="flex:1;min-width:200px">가려진 답을 떠올린 뒤 눌러서 확인하고, 테스트로 마무리하세요.</span><button class="chip ${LC.hide ? 'on' : ''}" data-act="lchide">${LC.hide ? '답 모두 보기' : '답 가리기'}</button></div>
+${g.mem.map((d, m) => `<section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${d.t}</h3><span class="small mute">${memOk(g, m)}/${d.c.length} 외움</span></div>
+ <div class="mn small" style="margin:12px 0">💡 ${esc(d.tip)}</div>
+ <div class="grid" style="gap:8px">${d.c.map(c => `<div class="exs"><div style="font-weight:700">${box(memKey(g, m, c)) ? '<span style="color:var(--ok)" title="외움">✓</span> ' : ''}${esc(c[0])}</div><div class="${LC.hide ? 'hide' : ''}" data-act="unhide">${esc(c[1])}${c[2] ? ` <span class="small mute">${esc(c[2])}</span>` : ''}</div></div>`).join('')}</div>
+ <button class="pri" data-act="memgo" data-v="${m}" style="margin-top:14px;width:100%">암기 테스트 (${d.c.length}개)</button></section>`).join('')}`;
+  const d = g.mem[LC.m], it = LC.items[LC.i];
+  if (!it) return `<div class="card" style="max-width:720px;margin:auto;text-align:center"><div class="pic">🎉</div><h3>${d.t} 완료!</h3><p class="mute">${LC.miss ? `${LC.miss}번 틀렸지만 모두 다시 맞혔어요.` : '한 번에 다 맞혔어요!'}</p>
+ <div class="row" style="justify-content:center"><button data-act="memgo" data-v="${LC.m}">다시 테스트</button>${g.mem[LC.m + 1] ? `<button class="pri" data-act="memgo" data-v="${LC.m + 1}">다음: ${g.mem[LC.m + 1].t} →</button>` : '<button class="hot" data-act="lctab" data-v="quiz">문제 풀러 가기 →</button>'}<button data-act="memend">목록으로</button></div></div>`;
+  const done = LC.picked != null;
+  return `<div class="row" style="justify-content:space-between"><h3 style="margin:0">${d.t}</h3><span class="mute">${LC.i + 1}/${LC.items.length}</span></div>
+<div class="prog" style="margin:10px 0 16px"><i style="width:${LC.i / LC.items.length * 100}%"></i></div>
+<div class="card" style="max-width:720px;margin:auto"><p class="qtext" style="text-align:center;font-weight:700;font-size:24px">${esc(it.c[0])}</p>${optsHTML(it.opts.map(esc), LC.picked, it.ans, 'mempick')}
+${done ? `<div class="exs small" style="margin-top:12px">${LC.picked === it.ans ? '⭕ 정답!' : '❌ 조금 뒤에 한 번 더 나와요.'} <b>${esc(it.c[0])}</b> → ${esc(it.c[1])}${it.c[2] ? ' · ' + esc(it.c[2]) : ''}</div><button class="pri" data-act="memnext" style="width:100%;margin-top:14px">다음 →</button>` : ''}
+<button data-act="memend" style="margin-top:14px">그만하고 목록으로</button></div>`;
+}
+function vLecture(g) {
+  if (LC.id !== g.id) Object.assign(LC, {id:g.id, tab:'note', items:null});
+  const nx = LECTURE[g.lec], ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length;
+  const tabs = [['note', '① 핵심 정리'], ['mem', `② 암기 ${memDone(g)}/${memAll(g)}`], ['quiz', `③ 문제 ${ok}/${g.q.length}`]];
+  const go = (t, n) => `<button class="pri" data-act="lctab" data-v="${t}">${n} →</button>`;
+  const body = LC.tab === 'mem' ? vMem(g) : LC.tab === 'quiz' ? `<div class="row" style="margin-bottom:14px"><button class="hot" data-act="lcmock" data-v="${g.id}">⏱ 문제당 20초 실전으로 풀기</button><button data-act="greset" data-v="${g.id}">문제 다시 풀기</button></div>${gCards(g)}
+<div class="row" style="margin-top:20px">${nx ? `<a href="#grammar-${nx.id}"><button class="pri">다음: ${nx.lec}강 ${nx.title} →</button></a>` : '<button class="hot" data-act="lcmock" data-v="lec">8강 전체 섞어 풀기 →</button>'}</div>`
+  : `<div class="grid" style="align-items:start">${g.notes.map(n => `<div class="card"><h3>${n[0]}</h3><ul class="gpoints" style="padding-left:1.2em;margin:0">${n[1].map(p => `<li>${p}</li>`).join('')}</ul></div>`).join('')}</div>
+<div class="card" style="margin-top:16px"><div class="tip"><b>함정 주의</b><br>${g.trap}</div></div><div class="row" style="margin-top:20px">${go('mem', '암기하러 가기')}</div>`;
+  return `<a href="#grammar">← 문법 목차</a><h2 style="margin-top:12px">${g.lec}강. ${g.title}</h2><p class="mute">📌 ${g.sum}</p>
+<div class="row" style="margin-bottom:16px">${tabs.map(t => `<button class="chip ${LC.tab === t[0] ? 'on' : ''}" data-act="lctab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body}`;
+}
+
 function vGrammar(id) {
   const g = GRAMMAR.find(x => x.id === id);
-  if (!g) return `<h2>토익 문법</h2><p class="mute">Part 5·6에 매번 나오는 핵심 문법을 챕터별로 정리했어요. 정리를 읽고 바로 아래 실전 문제로 확인하세요.</p>
-<div class="grid">${GRAMMAR.map((g, n) => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length; return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
+  if (g && g.lec) return vLecture(g);
+  const CH = GRAMMAR.filter(x => !x.lec);
+  if (!g) return `<h2>토익 문법</h2>
+<div class="row" style="justify-content:space-between"><h3 style="margin:0">문법 총정리 8강</h3><button class="hot" data-act="lcmock" data-v="lec">⏱ 8강 문제 섞어 풀기</button></div>
+<p class="mute">핵심 정리를 읽고 → 외울 것을 외우고 → 비슷한 문제로 확인하는 순서예요. 암기 ${LECTURE.reduce((n, g) => n + memAll(g), 0)}개 · 문제 ${LECTURE.reduce((n, g) => n + g.q.length, 0)}개</p>
+<div class="grid" style="margin-bottom:32px">${LECTURE.map(g => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length, md = memDone(g), ma = memAll(g); return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
+ <div class="row" style="justify-content:space-between"><span class="tag">${g.lec}강</span><span class="small mute">암기 ${md}/${ma} · 문제 ${ok}/${g.q.length}</span></div>
+ <h3 style="margin-top:10px">${g.title}</h3><p class="small mute" style="margin:0">${g.sum}</p>
+ <div class="prog" style="margin-top:12px"><i style="width:${(md + ok) / (ma + g.q.length) * 100}%;background:var(--acc)"></i></div></div></a>`; }).join('')}</div>
+<h3>챕터별 문법</h3><p class="mute">Part 5·6에 매번 나오는 핵심 문법을 챕터별로 정리했어요. 정리를 읽고 바로 아래 실전 문제로 확인하세요.</p>
+<div class="grid">${CH.map((g, n) => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length; return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
  <div class="row" style="justify-content:space-between"><span class="tag">${g.tag}</span><span class="small mute">${ok}/${g.q.length} 정답</span></div>
  <h3 style="margin-top:10px">${n + 1}. ${g.title}</h3><p class="small mute" style="margin:0">${g.formula.replace(/<[^>]+>/g, '')}</p>
  <div class="prog" style="margin-top:12px"><i style="width:${ok / g.q.length * 100}%;background:var(--acc)"></i></div></div></a>`; }).join('')}</div>`;
-  const n = GRAMMAR.indexOf(g), nx = GRAMMAR[n + 1];
+  const n = CH.indexOf(g), nx = CH[n + 1];
   return `<a href="#grammar">← 문법 목차</a>
 <h2 style="margin-top:12px">${n + 1}. ${g.title} <span class="tag">${g.tag}</span></h2>
 <div class="grid" style="align-items:start">
@@ -436,8 +498,7 @@ function vGrammar(id) {
  <div class="card"><h3>토익 예문</h3>${g.ex.map(e => `<div class="exs" style="margin-bottom:10px">${esc(e[0])} ${sayBtn(e[0], '🔊')}<br><span class="small mute">${esc(e[1])}</span></div>`).join('')}</div>
 </div>
 <h3 style="margin-top:24px">실전 문제</h3>
-<div class="grid">${g.q.map((q, i) => { const k = g.id + ':' + i, p = G[k]; return `<div class="card"><p class="qtext" style="font-size:18px">${i + 1}. ${esc(q[0])}</p>${optsHTML(q[1].map(esc), p, q[2], 'gpick" data-k="' + k)}
- ${p != null ? `<div class="exs small" style="margin-top:10px">${p === q[2] ? '⭕ 정답!' : '❌ 정답은 ' + 'ABCD'[q[2]]} — ${esc(q[3])}</div>` : ''}</div>`; }).join('')}</div>
+${gCards(g)}
 <div class="row" style="margin-top:20px"><button data-act="greset" data-v="${g.id}">문제 다시 풀기</button>${nx ? `<a href="#grammar-${nx.id}"><button class="pri">다음: ${nx.title} →</button></a>` : '<a href="#mock"><button class="hot">Part 5 실전으로 →</button></a>'}</div>`;
 }
 function gPick(k, v) {
@@ -448,11 +509,12 @@ function gPick(k, v) {
 }
 
 // ---------- Part 5 실전 ----------
-const M = {lv:'lv800', n:15, qs:null, i:0, score:0, picked:null, left:20, times:[], timer:null};
+const M = {src:'', lv:'lv800', n:15, qs:null, i:0, score:0, picked:null, left:20, times:[], timer:null};
 function startMock() {
-  const nv = Math.round(M.n / 2), ng = M.n - nv;
+  // src: '' 어휘+문법 / 'lec' 총정리 8강 전체 / 'lec1'… 한 강만
+  const nv = M.src ? 0 : Math.round(M.n / 2), ng = M.n - nv;
   const vp = shuffle(W.filter(x => x.ex && inLv(x, M.lv, 0))).slice(0, nv).map(x => { const all = shuffle([x, ...distract(x, 3, true, true)]); return {text:blank(x.ex), done:hl(x.ex), opts:all.map(o => esc(o.w)), ans:all.indexOf(x), exp:`<b>${esc(x.w)}</b> ${esc(x.ko)} — ${esc(x.exKo)}<br>💡 ${esc(x.tip)}`, w:x.w}; });
-  const gp = shuffle(GQ).slice(0, ng).map(q => ({text:esc(q.text), done:esc(q.text), opts:q.opts.map(esc), ans:q.ans, exp:`[${q.g.title}] ${esc(q.exp)}`, gk:q.key}));
+  const gp = shuffle(GQ.filter(q => !M.src || (M.src === 'lec' ? q.g.lec : q.g.id === M.src))).slice(0, ng).map(q => ({text:esc(q.text), done:esc(q.text), opts:q.opts.map(esc), ans:q.ans, exp:`[${q.g.title}] ${esc(q.exp)}`, gk:q.key}));
   M.qs = shuffle([...vp, ...gp]); M.i = 0; M.score = 0; M.picked = null; M.times = [];
   render(); mTimer();
 }
@@ -474,7 +536,8 @@ function vMock() {
   if (!M.qs) return `<h2>Part 5 실전 모의</h2>
 <p class="mute">실제 토익 Part 5처럼 어휘 문제와 문법 문제가 섞여 나와요. 900점을 노린다면 <b>문제당 20초 안에</b> 풀어야 Part 7 시간을 벌 수 있어요.</p>
 <div class="card" style="max-width:720px">
- <h3>어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], 'nor')}</div>
+ <h3>문제 종류</h3><div class="row">${[['', '어휘 + 문법'], ['lec', '문법 총정리 8강']].map(([k, v]) => `<button class="chip ${M.src === k ? 'on' : ''}" data-act="msrc" data-v="${k}">${v}</button>`).join('')}</div>
+ ${M.src ? '' : `<h3 style="margin-top:18px">어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], 'nor')}</div>`}
  <h3 style="margin-top:18px">문제 수</h3><div class="row">${[10, 15, 30].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-act="mn" data-v="${n}">${n}문제</button>`).join('')}</div>
  <button class="hot" data-act="mstart" style="margin-top:16px;width:100%">시작 (문제당 20초)</button>
 </div>
@@ -666,10 +729,18 @@ app.addEventListener('click', e => {
     case 'qprev': moveQ(Q, Q.items, -1); break;
     case 'gpick': gPick(el.dataset.k, +v); break;
     case 'greset': GRAMMAR.find(g => g.id === v).q.forEach((_, i) => delete G[v + ':' + i]); render(); break;
+    case 'lctab': LC.tab = v; LC.items = null; render(); scrollTo(0, 0); break;
+    case 'lchide': LC.hide = !LC.hide; render(); break;
+    case 'memgo': startMem(+v); render(); scrollTo(0, 0); break;
+    case 'mempick': memPick(+v); break;
+    case 'memnext': LC.i++; LC.picked = null; render(); break;
+    case 'memend': LC.items = null; render(); scrollTo(0, 0); break;
+    case 'lcmock': M.src = v; location.hash = 'mock'; startMock(); scrollTo(0, 0); break;
+    case 'msrc': M.src = v; render(); break;
     case 'mlv': M.lv = v; render(); break;
     case 'mn': M.n = +v; render(); break;
     case 'mstart': startMock(); break;
-    case 'mreset': M.qs = null; render(); break;
+    case 'mreset': M.qs = null; if (M.src !== 'lec') M.src = ''; render(); break;
     case 'mpick': mPick(+v); break;
     case 'mnext': if (moveQ(M, M.qs, 1)) { mTimer(); render(); } break;
     case 'mprev': clearInterval(M.timer); if (M.picked == null && M.qs[M.i]) M.qs[M.i].left = M.left; moveQ(M, M.qs, -1); break;
@@ -730,11 +801,11 @@ addEventListener('keydown', e => {
     if (e.key.toLowerCase() === 'r') { playLQ(); return; }
     if (e.key.toLowerCase() === 's') { playLQ(true); return; }
   }
-  if ((h === 'listen' && LQ.items && LQ.picked == null) || (h === 'quiz' && Q.items && Q.picked == null) || (h === 'mock' && M.qs && M.picked == null)) {
+  if ((h === 'listen' && LQ.items && LQ.picked == null) || (h === 'quiz' && Q.items && Q.picked == null) || (h === 'mock' && M.qs && M.picked == null) || (h === 'grammar-' + LC.id && LC.items && LC.picked == null)) {
     const i = 'abcd1234'.indexOf(e.key.toLowerCase()) % 4;
     if (i >= 0 && 'abcd1234'.includes(e.key.toLowerCase())) { const b = app.querySelectorAll('.opt')[i]; b && b.click(); }
   }
-  if (e.key === 'Enter') { const n = app.querySelector('[data-act=qnext],[data-act=mnext],[data-act=lqnext]'); if (n) { e.preventDefault(); n.click(); } }
+  if (e.key === 'Enter') { const n = app.querySelector('[data-act=qnext],[data-act=mnext],[data-act=lqnext],[data-act=memnext]'); if (n) { e.preventDefault(); n.click(); } }
 });
 function confirmBox(msg, yes) {
   const d = document.createElement('div'); d.className = 'dlg';
