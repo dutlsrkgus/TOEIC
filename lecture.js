@@ -1,6 +1,8 @@
 // 문법 총정리 8강 — 강의 내용을 간추려 새로 정리한 자료. 예문과 문제는 모두 자체 제작
 // notes: [소제목, [내용…]] / mem: {t 제목, tip 외우는 법, c: [앞면, 정답, 덧붙임]}
 // q: [문장, 보기 4개(첫 번째가 정답, 화면에는 섞여서 나옴), 해설, 해석]
+// 정답이 늘 첫 번째가 되지 않게, 문장마다 정해진 자리로 옮겨요 (열 때마다 바뀌지 않아요)
+const lecQ = ([text, [good, ...bad], exp, ko]) => { let h = 7; for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0; const k = (h >>> 5) % 4, o = [...bad]; o.splice(k, 0, good); return [text, o, k, exp + " 해석: " + ko]; };
 const LECTURE = (() => {
 const CN = "셀 수 있음", UN = "셀 수 없음", SV = "단수 동사", PV = "복수 동사";
 const AJ = "형용사", AV = "부사", P = "전치사 (뒤에 명사)", C = "접속사 (뒤에 주어+동사)", PC = "전치사·접속사 둘 다", CA = "접속부사 (마침표 뒤, 콤마 앞)", CO = "등위접속사";
@@ -274,11 +276,9 @@ q:[
 ["This is the company's ____ successful product to date.",["most","more","very","much"],"소유격 + 최상급. to date(지금까지)가 힌트.","이것은 지금까지 그 회사의 가장 성공적인 제품이다."]
 ]}
 ];
-// 정답이 늘 첫 번째가 되지 않게, 문장마다 정해진 자리로 옮겨요 (열 때마다 바뀌지 않아요)
-const spot = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return (h >>> 5) % 4; };
 all.forEach((g, n) => {
   g.lec = n + 1; g.tag = "총정리 " + g.lec + "강";
-  g.q = g.q.map(([text, [good, ...bad], exp, ko]) => { const k = spot(text), o = [...bad]; o.splice(k, 0, good); return [text, o, k, exp + " 해석: " + ko]; });
+  g.q = g.q.map(lecQ);
 });
 return all;
 })();

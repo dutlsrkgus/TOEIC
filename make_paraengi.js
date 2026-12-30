@@ -1,4 +1,4 @@
-// 파랭이 단어를 암호화해 paraengi.json을 만드는 도구. 단어 파일을 고친 뒤 실행: node make_paraengi.js
+// 파랭이 단어·기출 단어장·필기노트를 암호화해 paraengi.json을 만드는 도구. 단어 파일을 고친 뒤 실행: node make_paraengi.js
 // 비밀번호는 paraengi_password.txt에서 읽어요 (깃허브에 올리지 않음)
 const fs = require('fs'), c = require('crypto');
 const PW = 'paraengi_password.txt';
@@ -8,9 +8,9 @@ if (!fs.existsSync(PW)) {
 }
 const pw = fs.readFileSync(PW, 'utf8').toLowerCase().replace(/[^a-z0-9]/g, '');
 if (pw.length < 12) throw new Error('비밀번호는 영문·숫자 12자 이상이어야 해요');
-const [words, ex] = new Function(['norangi.js', 'norangi_ex.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n') + ';return [NORANGI, EXTRA_EX]')();
+const [words, ex, gichul, gnote] = new Function(['norangi.js', 'norangi_ex.js', 'gichul.js', 'gnote.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n') + ';return [NORANGI, EXTRA_EX, GICHUL, GNOTE]')();
 const salt = c.randomBytes(16), iv = c.randomBytes(12), iter = 600000;
 const g = c.createCipheriv('aes-256-gcm', c.pbkdf2Sync(pw, salt, iter, 32, 'sha256'), iv);
-const data = Buffer.concat([g.update(JSON.stringify({words, ex}), 'utf8'), g.final(), g.getAuthTag()]);
+const data = Buffer.concat([g.update(JSON.stringify({words, ex, gichul, gnote}), 'utf8'), g.final(), g.getAuthTag()]);
 fs.writeFileSync('paraengi.json', JSON.stringify({iter, salt:salt.toString('base64'), iv:iv.toString('base64'), data:data.toString('base64')}));
-console.log(`paraengi.json: ${words.length}단어`);
+console.log(`paraengi.json: 파랭이 ${words.length}단어, 기출 ${gichul.words.length}개·문제 ${gichul.quiz.length}개, 필기노트 ${gnote.length}단원`);

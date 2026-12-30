@@ -5,6 +5,7 @@ const W = [];
 DAYS.forEach((d, i) => d.w.forEach(a => W.push({lv:'basic', day:i + 1, w:a[0], pos:a[1], ko:a[2], pr:a[3], mn:a[4], pic:a[5], ex:a[6], exKo:a[7], tip:a[8], th:d.t})));
 for (const k in WORD_DATA) WORD_DATA[k].forEach(a => W.push({lv:k, day:0, w:a[0], pos:a[1], ko:a[2], pr:a[3], mn:a[4], pic:a[5], ex:a[6], exKo:a[7], tip:a[8], th:a[9]}));
 // 파랭이 코스: 단어 파일이 있거나 비밀번호로 열었을 때만 켜져요. day는 101~130 (= 파랭이 DAY 1~30)
+const hasDay = lv => lv === 'basic' || lv === 'nor' || lv === 'gi';
 const NB = 100, hasNor = typeof NORANGI !== 'undefined';
 if (hasNor) {
   LV.nor = '파랭이';
@@ -16,10 +17,27 @@ if (hasNor) {
   });
 }
 const NN = hasNor ? Math.max(...NORANGI.map(a => a[0])) : 0;
+// 기출 단어장: 파랭이와 같은 방식으로 열려요. day는 201~230 (= 기출 DAY 1~30)
+const GB = 200, hasGi = typeof GICHUL !== 'undefined', hasGn = typeof GNOTE !== 'undefined';
+if (hasGi) {
+  LV.gi = '기출 단어장';
+  const base = {};
+  W.forEach(x => { if (!base[x.w] || !base[x.w].ex) base[x.w] = x; });  // 예문·발음은 다른 코스의 같은 단어에서 빌려 써요
+  GICHUL.words.forEach(([d, w, pos, ko, tip]) => {
+    const b = Object.hasOwn(base, w) ? base[w] : {};
+    W.push({lv:'gi', day:GB + d, w, pos, ko, pr:b.pr || '', mn:b.mn || '', pic:b.pic || '', ex:b.ex || '', exKo:b.exKo || '', tip, th:'기출 단어장'});
+  });
+  // 변형 문제는 하루 3개씩 한 묶음, 총정리는 필기노트처럼 정리+암기로 보여줘요
+  for (let d = 1; d <= Math.max(...GICHUL.words.map(a => a[0])); d++) GRAMMAR.push({id:'gi' + d, own:'gi', day:d, title:'기출 단어장 DAY ' + d, tag:'기출', q:GICHUL.quiz.filter(q => q[0] === d).map(q => q.slice(1))});
+  GRAMMAR.push(Object.assign(GICHUL.sum, {own:'gi', lec:1}));
+}
+const NG = hasGi ? Math.max(...GICHUL.words.map(a => a[0])) : 0;
+if (hasGn) GNOTE.forEach((g, n) => GRAMMAR.push(Object.assign(g, {own:'gn', lec:n + 1, tag:'필기노트', q:g.q.map(lecQ)})));
+const lecSet = g => g.own === 'gn' ? GNOTE : g.own === 'gi' ? [GICHUL.sum] : LECTURE;
 const byW = {};
 W.forEach(x => { if (!Object.hasOwn(byW, x.w)) byW[x.w] = x; });
 const uniq = x => byW[x.w] === x;  // 코스끼리 겹치는 단어는 '전체·오답·별표'에서 한 번만
-const THEMES = [...new Set(W.filter(x => x.lv !== 'basic' && x.lv !== 'nor').map(x => x.th))];
+const THEMES = [...new Set(W.filter(x => !hasDay(x.lv)).map(x => x.th))];
 const ND = DAYS.length;
 const GQ = [];
 GRAMMAR.forEach(g => g.q.forEach((q, i) => GQ.push({g, i, key:g.id + ':' + i, text:q[0], opts:q[1], ans:q[2], exp:q[3]})));
@@ -48,19 +66,20 @@ const tick = () => { S.days[today()] = (S.days[today()] || 0) + 1; save(); };
 const streak = () => { let n = 0; const d = new Date(); if (!S.days[ds(d)]) d.setDate(d.getDate() - 1); while (S.days[ds(d)]) { n++; d.setDate(d.getDate() - 1); } return n; };
 const dday = () => S.dday ? Math.round((new Date(S.dday + 'T00:00') - new Date(today() + 'T00:00')) / 864e5) : null;
 const toast = t => { const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 1800); };
-const lvChips = (cur, act, extra = [], skip = '') => [...Object.entries(LV).filter(e => e[0] !== skip), ...extra].map(([k, v]) => `<button class="chip ${cur === k ? 'on' : ''}" data-act="${act}" data-v="${k}">${v}</button>`).join('');
+const lvChips = (cur, act, extra = [], skip = []) => [...Object.entries(LV).filter(e => !skip.includes(e[0])), ...extra].map(([k, v]) => `<button class="chip ${cur === k ? 'on' : ''}" data-act="${act}" data-v="${k}">${v}</button>`).join('');
 // ---------- DAY 목표 ----------
 const dayWords = d => W.filter(x => x.day === d);
-const hasDay = lv => lv === 'basic' || lv === 'nor';
-const dayName = d => d > NB ? '파랭이 DAY ' + (d - NB) : 'DAY ' + d;
-const dayLv = d => d > NB ? 'nor' : 'basic';
-const nextDay = d => d === ND || d === NB + NN ? 0 : d + 1;
+const COURSE = {basic:{name:'기초', from:0, len:ND, per:'20'}, nor:{name:'파랭이', from:NB, len:NN, per:'약 40'}, gi:{name:'기출', from:GB, len:NG, per:'30'}};
+const dayLv = d => d > GB ? 'gi' : d > NB ? 'nor' : 'basic';
+const shortDay = d => d - COURSE[dayLv(d)].from;
+const dayName = d => (dayLv(d) === 'basic' ? '' : COURSE[dayLv(d)].name + ' ') + 'DAY ' + shortDay(d);
+const nextDay = d => shortDay(d) === COURSE[dayLv(d)].len ? 0 : d + 1;
 const inLv = (x, lv, day) => lv === 'all' ? uniq(x) : x.lv === lv && (!hasDay(lv) || !day || x.day === day);
 const prt = x => x.pr ? `[${esc(x.pr)}]` : '';
-const tipName = x => x.lv === 'nor' ? '함께 보기' : '토익 포인트';
+const tipName = x => x.lv === 'nor' ? '함께 보기' : x.lv === 'gi' ? '출제 포인트' : '토익 포인트';
 const dayPct = d => { const a = dayWords(d); return Math.round(a.filter(x => known(x.w)).length / a.length * 100); };
-const course = () => hasNor && S.course !== 'basic' ? 'nor' : 'basic';  // 오늘의 목표로 삼는 코스
-const lvDays = lv => Array.from({length:lv === 'nor' ? NN : ND}, (_, i) => (lv === 'nor' ? NB : 0) + i + 1);
+const course = () => hasGi && S.course === 'gi' ? 'gi' : hasNor && S.course !== 'basic' ? 'nor' : 'basic';  // 오늘의 목표로 삼는 코스
+const lvDays = lv => Array.from({length:COURSE[lv].len}, (_, i) => COURSE[lv].from + i + 1);
 const firstDay = lv => hasDay(lv) ? lvDays(lv).find(d => !S.dayDone[d]) || 0 : 0;
 function plan() {
   const co = course();
@@ -80,8 +99,8 @@ function checkDay(w) {
   });
 }
 const daySel = (id, cur, lv = 'basic') => {
-  const nor = lv === 'nor', opt = (n, t) => `<option value="${n}" ${cur === n ? 'selected' : ''}>DAY ${nor ? n - NB : n}${t} ${S.dayDone[n] ? '✓' : dayPct(n) ? dayPct(n) + '%' : ''}</option>`;
-  return `<select id="${id}" aria-label="DAY 선택"><option value="0">DAY 전체 (${W.filter(x => x.lv === lv).length}단어)</option>${nor ? Array.from({length:NN}, (_, i) => opt(NB + i + 1, ` · ${dayWords(NB + i + 1).length}단어`)).join('') : DAYS.map((d, i) => opt(i + 1, ' · ' + d.t)).join('')}</select>`;
+  const opt = (n, t) => `<option value="${n}" ${cur === n ? 'selected' : ''}>DAY ${shortDay(n)}${t} ${S.dayDone[n] ? '✓' : dayPct(n) ? dayPct(n) + '%' : ''}</option>`;
+  return `<select id="${id}" aria-label="DAY 선택"><option value="0">DAY 전체 (${W.filter(x => x.lv === lv).length}단어)</option>${lvDays(lv).map(n => opt(n, ' · ' + (lv === 'basic' ? DAYS[n - 1].t : dayWords(n).length + '단어'))).join('')}</select>`;
 };
 const boxLabel = w => ['새 단어', '헷갈림', '외움', '완벽'][box(w)];
 const boxDot = w => `<span title="${boxLabel(w)}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${['var(--line)','var(--acc)','var(--blue)','var(--ok)'][box(w)]}"></span>`;
@@ -95,6 +114,7 @@ function say(t, lang, cb, rate) {
   if (!syn) { toast('이 브라우저는 음성을 지원하지 않아요'); cb && cb(); return; }
   const u = new SpeechSynthesisUtterance(plain(t));
   lang = lang || S.acc; u.lang = lang;
+  if (lang.startsWith('en')) u.text = u.text.replace(/\([^)]*[가-힣][^)]*\)|\+?\s*[가-힣]+/g, '').trim();  // be known for (이유) → 영어만 읽기
   const v = voices.find(v => v.lang.replace('_', '-') === lang) || voices.find(v => v.lang.startsWith(lang.slice(0, 2)));
   if (v) u.voice = v;
   u.rate = rate || (lang.startsWith('ko') ? 1.05 : S.rate);
@@ -131,17 +151,18 @@ function grade(word, ok) {
 
 // ---------- 파랭이 열기 ----------
 const lockCard = () => `<section class="card" id="lock" style="margin-bottom:20px;border:3px solid var(--blue)">
- <h3>🔒 파랭이 코스 열기</h3><p style="margin:0 0 12px">30일 · 1,222단어 (하루 약 40단어). 비밀번호는 이 기기에서 한 번만 입력하면 돼요.</p>
+ <h3>🔒 ${hasNor ? '새 자료 열기: 기출 단어장 · 필기노트' : '파랭이 · 기출 단어장 · 필기노트 열기'}</h3><p style="margin:0 0 12px">${hasNor ? '자료가 추가됐어요. 파랭이 비밀번호를 한 번만 더 입력해 주세요. 학습 기록은 그대로 있어요.' : '비밀번호는 이 기기에서 한 번만 입력하면 돼요.'}</p>
  <form id="lockf" class="row"><input id="lockpw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="비밀번호" aria-label="파랭이 비밀번호" style="flex:1;min-width:180px"><button class="pri" id="lockb">열기</button></form>
  <p id="lockm" class="small" role="status" style="margin:8px 0 0;color:var(--bad)"></p></section>`;
-const lockLink = () => hasNor ? '' : '<a href="#home"><button class="chip">🔒 파랭이 열기</button></a>';
+const unlocked = hasNor && hasGi && hasGn;
+const lockLink = () => unlocked ? '' : `<a href="#home"><button class="chip">🔒 ${hasNor ? '기출 단어장' : '파랭이·기출'} 열기</button></a>`;
 app.addEventListener('submit', async e => {
   if (e.target.id !== 'lockf') return;
   e.preventDefault();
   const b = $('lockb'), m = $('lockm'), pw = $('lockpw').value;
   if (!pw.trim()) { m.textContent = '비밀번호를 입력해 주세요.'; return; }
   b.disabled = true; b.textContent = '여는 중…'; m.textContent = '';
-  try { await PARAENGI.open(pw); S.course = 'nor'; save(); location.reload(); }
+  try { await PARAENGI.open(pw); if (!hasNor) S.course = 'nor'; save(); location.reload(); }
   catch (err) {
     b.disabled = false; b.textContent = '열기';
     m.textContent = err.message === 'password' ? '비밀번호가 맞지 않아요. 다시 확인해 주세요.' : err.message === 'load' || err instanceof TypeError ? '단어 파일을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.' : '이 브라우저에 저장하지 못했어요. 시크릿 모드라면 일반 창에서 열어 주세요.';
@@ -149,10 +170,11 @@ app.addEventListener('submit', async e => {
 });
 
 // ---------- 홈 ----------
+const dayMap = (lv, act, cur, p = []) => `<div class="days">${lvDays(lv).map(n => { const ok = S.dayDone[n], pc = dayPct(n); return `<button class="dt ${ok ? 'done' : ''} ${n === cur || p.includes(n) ? 'today' : ''}" data-act="${act}" data-v="${n}" title="${lv === 'basic' ? DAYS[n - 1].t : dayName(n)}" style="${!ok && pc ? `background:linear-gradient(to top,var(--soft2) ${pc}%,var(--card) ${pc}%)` : ''}"><b>DAY ${shortDay(n)}</b><span>${lv === 'basic' ? DAYS[n - 1].t.split('·')[0] : dayWords(n).length + '단어'}</span></button>`; }).join('')}</div>`;
 function vHome() {
-  const TW = W.filter(x => x.lv !== 'nor'), tw = TW[Math.floor(new Date(today() + 'T00:00') / 864e5) % TW.length];
+  const TW = W.filter(x => x.lv !== 'nor' && x.lv !== 'gi'), tw = TW[Math.floor(new Date(today() + 'T00:00') / 864e5) % TW.length];
   const p = plan(), goal = S.goalDays, doneT = p.filter(d => S.dayDone[d]).length;
-  const co = course(), all = lvDays(co), short = d => d > NB ? d - NB : d, title = co === 'nor' ? '파랭이' : '기초';
+  const co = course(), all = lvDays(co), short = shortDay, title = COURSE[co].name;
   const doneAll = all.filter(d => S.dayDone[d]).length, rem = all.length - doneAll, d = dday();
   const need = Math.ceil(rem / goal), fin = new Date();
   fin.setDate(fin.getDate() + (doneT >= p.length ? need : need - 1));
@@ -163,16 +185,16 @@ function vHome() {
   const steps = [['learn', `${title} DAY ${p.map(short).join('·') || '–'} 카드 암기`, '뜻과 예문 보며 외웠어요 체크'], ['list', '전체 암기 틀어두기', '이동하며 귀로 반복'], ['quiz', 'DAY 테스트', '80% 넘으면 다음 과로'], ['grammar', '문법 1챕터', '핵심 정리 + 문제'], ['mock', 'Part 5 실전', '문제당 20초 연습'], ['notes', '오답노트', '틀린 것만 다시']];
   const planCard = n => { const pc = dayPct(n), ok = S.dayDone[n]; return `<div class="card" style="padding:16px">
    <div class="row" style="justify-content:space-between"><b class="big" style="font-size:22px;margin:0">DAY ${short(n)}</b><span class="tag">${ok ? '완료 ✓' : pc + '%'}</span></div>
-   <div class="mute small">${n > NB ? '파랭이' : DAYS[n - 1].t} · ${dayWords(n).length}단어</div>
+   <div class="mute small">${dayLv(n) === 'basic' ? DAYS[n - 1].t : COURSE[dayLv(n)].name} · ${dayWords(n).length}단어</div>
    <div class="prog" style="margin:10px 0"><i style="width:${ok ? 100 : pc}%;${ok ? 'background:var(--ok)' : ''}"></i></div>
    <div class="row"><button class="pri" data-act="dayGo" data-v="${n}">외우기</button><button data-act="dayTest" data-v="${n}">테스트</button></div></div>`; };
-  const coBtn = hasNor ? `<div class="row" style="margin-bottom:12px">${[['nor', '파랭이 코스'], ['basic', '기초 코스']].map(([k, v]) => `<button class="chip ${co === k ? 'on' : ''}" data-act="course" data-v="${k}">${v}</button>`).join('')}</div>` : '';
+  const coBtn = hasNor || hasGi ? `<div class="row" style="margin-bottom:12px">${Object.keys(COURSE).filter(k => COURSE[k].len).map(k => [k, COURSE[k].name + ' 코스']).map(([k, v]) => `<button class="chip ${co === k ? 'on' : ''}" data-act="course" data-v="${k}">${v}</button>`).join('')}</div>` : '';
   return `
-${hasNor ? '' : lockCard()}
+${unlocked ? '' : lockCard()}
 <section class="hero">
  <div>
   ${syncChip()}${coBtn}<p class="tag">오늘의 목표 · 하루 ${goal}과</p>
-  <h1>${p.length ? `오늘은 ${co === 'nor' ? '파랭이 ' : ''}DAY ${p.map(short).join(' · DAY ')}` : `${title} ${all.length}일 완주! 🎉`}</h1>
+  <h1>${p.length ? `오늘은 ${co === 'basic' ? '' : title + ' '}DAY ${p.map(short).join(' · DAY ')}` : `${title} ${all.length}일 완주! 🎉`}</h1>
   <p>${pace}</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));margin:16px 0">${p.map(planCard).join('')}</div>
   ${p.length && doneT >= p.length ? `<p><b>오늘 목표 달성! 👏</b> <button class="hot" data-act="planMore">한 과 더 하기</button></p>` : ''}
@@ -187,14 +209,10 @@ ${hasNor ? '' : lockCard()}
   <div class="exs small" style="margin-top:8px">${hl(tw.ex)} ${sayBtn(tw.ex, '🔊')}<br><span class="mute">${esc(tw.exKo)}</span></div>
  </div>
 </section>
-${hasNor ? `<section class="card" style="margin-top:24px">
- <div class="row" style="justify-content:space-between"><h3 style="margin:0">파랭이 ${NN}일 지도</h3><span class="small mute">${W.filter(x => x.lv === 'nor').length}단어 · 칸을 누르면 바로 외우기</span></div>
- <div class="days" style="margin-top:12px">${Array.from({length:NN}, (_, i) => { const n = NB + i + 1, ok = S.dayDone[n], pc = dayPct(n), td = p.includes(n); return `<button class="dt ${ok ? 'done' : ''} ${td ? 'today' : ''}" data-act="dayGo" data-v="${n}" style="${!ok && pc ? `background:linear-gradient(to top,var(--soft2) ${pc}%,var(--card) ${pc}%)` : ''}"><b>DAY ${i + 1}</b><span>${dayWords(n).length}단어</span></button>`; }).join('')}</div>
-</section>` : ''}
-<section class="card" style="margin-top:24px">
- <div class="row" style="justify-content:space-between"><h3 style="margin:0">기초 30일 지도</h3><span class="small mute">● 완료 ◎ 오늘 · 칸을 누르면 바로 외우기</span></div>
- <div class="days" style="margin-top:12px">${DAYS.map((x, i) => { const n = i + 1, ok = S.dayDone[n], pc = dayPct(n), td = p.includes(n); return `<button class="dt ${ok ? 'done' : ''} ${td ? 'today' : ''}" data-act="dayGo" data-v="${n}" title="${x.t}" style="${!ok && pc ? `background:linear-gradient(to top,var(--soft2) ${pc}%,var(--card) ${pc}%)` : ''}"><b>DAY ${n}</b><span>${x.t.split('·')[0]}</span></button>`; }).join('')}</div>
-</section>
+${['gi', 'nor', 'basic'].filter(lv => COURSE[lv].len && (lv !== 'gi' || co === 'gi')).map(lv => `<section class="card" style="margin-top:24px">
+ <div class="row" style="justify-content:space-between"><h3 style="margin:0">${COURSE[lv].name} ${COURSE[lv].len}일 지도</h3><span class="small mute">${W.filter(x => x.lv === lv).length}단어 · 칸을 누르면 바로 외우기</span></div>
+ <div style="margin-top:12px">${dayMap(lv, 'dayGo', 0, p)}</div>
+</section>`).join('')}
 <section style="margin-top:24px" class="grid">
  <div class="card"><h3>수준별 진도</h3>${Object.entries(LV).map(([lv, n]) => { const a = W.filter(x => x.lv === lv), kk = a.filter(x => known(x.w)).length; return `<div style="margin:14px 0"><div class="row" style="justify-content:space-between"><b>${n} 단어</b><span class="mute small">${kk}/${a.length}</span></div><div class="prog"><i style="width:${kk / a.length * 100}%"></i></div></div>`; }).join('')}
   <div style="margin:14px 0"><div class="row" style="justify-content:space-between"><b>문법 문제</b><span class="mute small">${gDone}/${GQ.length}</span></div><div class="prog"><i style="width:${gDone / GQ.length * 100}%;background:var(--acc)"></i></div></div></div>
@@ -224,7 +242,7 @@ function vLearn() {
   const back = L.hist.length ? '<button data-act="lback">← 이전 단어</button>' : '';
   if (!c) return top + `<div class="card" style="text-align:center"><div class="pic">🎉☁️</div><h3>${hasDay(L.lv) && L.day ? dayName(L.day) + ' 단어를 다 외웠어요!' : '이 범위는 다 외웠어요!'}</h3><p class="mute">테스트로 확인하고 다음 과로 넘어가요.</p><div class="row" style="justify-content:center">${back}${hasDay(L.lv) && L.day ? `<button class="pri" data-act="dayTest" data-v="${L.day}">${dayName(L.day)} 테스트</button>${nextDay(L.day) ? `<button class="hot" data-act="dayGo" data-v="${nextDay(L.day)}">${dayName(nextDay(L.day))} 시작 →</button>` : ''}` : '<a href="#quiz"><button class="pri">퀴즈로 확인하기</button></a>'}</div></div>`;
   return top + `
-<div class="row small mute" style="justify-content:space-between;margin-bottom:6px"><span>${L.i + 1} / ${L.deck.length}</span><span>${boxDot(c.w)} ${boxLabel(c.w)} · ${c.day ? dayName(c.day) + ' ' : ''}${c.lv === 'nor' ? '' : c.th}</span></div>
+<div class="row small mute" style="justify-content:space-between;margin-bottom:6px"><span>${L.i + 1} / ${L.deck.length}</span><span>${boxDot(c.w)} ${boxLabel(c.w)} · ${c.day ? dayName(c.day) + ' ' : ''}${c.lv === 'nor' || c.lv === 'gi' ? '' : c.th}</span></div>
 <div class="prog" style="margin-bottom:14px"><i style="width:${(L.i) / L.deck.length * 100}%"></i></div>
 <div class="card flash" data-act="flip" style="max-width:720px;margin:auto">
  <div class="row" style="justify-content:space-between"><span class="tag">${c.day ? dayName(c.day) : LV[c.lv]}${c.pos ? ' · ' + esc(c.pos) : ''}</span><div class="row"><button class="ico" data-act="star" data-w="${esc(c.w)}" aria-label="별표">${S.star[c.w] ? '★' : '☆'}</button></div></div>
@@ -286,7 +304,7 @@ function vList() {
 <div class="list">${a.map((x, i) => `<div class="li" id="row${i}" style="${T.cur === i ? 'outline:3px solid var(--acc)' : ''}">
  ${boxDot(x.w)}
  <div><span class="en ${T.hide === 'en' ? 'hide' : ''}" data-act="unhide">${esc(x.w)}</span> <span class="small mute">${prt(x)} ${esc(x.pos)}</span></div>
- <div class="ko ${T.hide === 'ko' ? 'hide' : ''}" data-act="unhide">${esc(x.ko)} <span class="small mute">${x.pic}</span></div>
+ <div class="ko ${T.hide === 'ko' ? 'hide' : ''}" data-act="unhide">${esc(x.ko)} <span class="small mute">${x.pic}</span>${x.lv === 'gi' && x.tip ? `<div class="small mute">${esc(x.tip)}</div>` : ''}</div>
  <div class="row" style="flex-wrap:nowrap">${sayBtn(x.w, '🔊')}<button class="ico" data-act="star" data-w="${esc(x.w)}" aria-label="별표">${S.star[x.w] ? '★' : '☆'}</button></div>
 </div>`).join('') || '<p class="mute">검색 결과가 없어요.</p>'}</div>`;
 }
@@ -430,13 +448,13 @@ const memOk = (g, m) => g.mem[m].c.filter(c => box(memKey(g, m, c))).length;
 const memAll = g => g.mem.reduce((n, d) => n + d.c.length, 0);
 const memDone = g => g.mem.reduce((n, _, m) => n + memOk(g, m), 0);
 function startMem(m) {
-  const g = LECTURE.find(x => x.id === LC.id), d = g.mem[m];
+  const g = GRAMMAR.find(x => x.id === LC.id), d = g.mem[m];
   LC.m = m; LC.i = 0; LC.miss = 0; LC.picked = null;
   LC.items = shuffle(d.c).sort((a, b) => box(memKey(g, m, a)) - box(memKey(g, m, b))).map(c => memQ(d, c));
 }
 const memQ = (d, c) => { const opts = shuffle([c[1], ...shuffle([...new Set(d.c.map(x => x[1]))].filter(x => x !== c[1])).slice(0, 3)]); return {c, opts, ans:opts.indexOf(c[1])}; };
 function memPick(v) {
-  const g = LECTURE.find(x => x.id === LC.id), it = LC.items && LC.items[LC.i];
+  const g = GRAMMAR.find(x => x.id === LC.id), it = LC.items && LC.items[LC.i];
   if (!it || LC.picked != null) return;
   const k = memKey(g, LC.m, it.c); LC.picked = v;
   if (v === it.ans) S.box[k] = Math.min(3, box(k) + 1);
@@ -451,7 +469,7 @@ ${g.mem.map((d, m) => `<section class="card" style="margin-bottom:16px"><div cla
  <button class="pri" data-act="memgo" data-v="${m}" style="margin-top:14px;width:100%">암기 테스트 (${d.c.length}개)</button></section>`).join('')}`;
   const d = g.mem[LC.m], it = LC.items[LC.i];
   if (!it) return `<div class="card" style="max-width:720px;margin:auto;text-align:center"><div class="pic">🎉</div><h3>${d.t} 완료!</h3><p class="mute">${LC.miss ? `${LC.miss}번 틀렸지만 모두 다시 맞혔어요.` : '한 번에 다 맞혔어요!'}</p>
- <div class="row" style="justify-content:center"><button data-act="memgo" data-v="${LC.m}">다시 테스트</button>${g.mem[LC.m + 1] ? `<button class="pri" data-act="memgo" data-v="${LC.m + 1}">다음: ${g.mem[LC.m + 1].t} →</button>` : '<button class="hot" data-act="lctab" data-v="quiz">문제 풀러 가기 →</button>'}<button data-act="memend">목록으로</button></div></div>`;
+ <div class="row" style="justify-content:center"><button data-act="memgo" data-v="${LC.m}">다시 테스트</button>${g.mem[LC.m + 1] ? `<button class="pri" data-act="memgo" data-v="${LC.m + 1}">다음: ${g.mem[LC.m + 1].t} →</button>` : g.q.length ? '<button class="hot" data-act="lctab" data-v="quiz">문제 풀러 가기 →</button>' : ''}<button data-act="memend">목록으로</button></div></div>`;
   const done = LC.picked != null;
   return `<div class="row" style="justify-content:space-between"><h3 style="margin:0">${d.t}</h3><span class="mute">${LC.i + 1}/${LC.items.length}</span></div>
 <div class="prog" style="margin:10px 0 16px"><i style="width:${LC.i / LC.items.length * 100}%"></i></div>
@@ -461,28 +479,55 @@ ${done ? `<div class="exs small" style="margin-top:12px">${LC.picked === it.ans 
 }
 function vLecture(g) {
   if (LC.id !== g.id) Object.assign(LC, {id:g.id, tab:'note', items:null});
-  const nx = LECTURE[g.lec], ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length;
-  const tabs = [['note', '① 핵심 정리'], ['mem', `② 암기 ${memDone(g)}/${memAll(g)}`], ['quiz', `③ 문제 ${ok}/${g.q.length}`]];
+  const nx = lecSet(g)[g.lec], nm = x => x.own ? x.title : `${x.lec}강. ${x.title}`, ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length;
+  const tabs = [['note', '① 핵심 정리'], ['mem', `② 암기 ${memDone(g)}/${memAll(g)}`], ...(g.q.length ? [['quiz', `③ 문제 ${ok}/${g.q.length}`]] : [])];
   const go = (t, n) => `<button class="pri" data-act="lctab" data-v="${t}">${n} →</button>`;
   const body = LC.tab === 'mem' ? vMem(g) : LC.tab === 'quiz' ? `<div class="row" style="margin-bottom:14px"><button class="hot" data-act="lcmock" data-v="${g.id}">⏱ 문제당 20초 실전으로 풀기</button><button data-act="greset" data-v="${g.id}">문제 다시 풀기</button></div>${gCards(g)}
-<div class="row" style="margin-top:20px">${nx ? `<a href="#grammar-${nx.id}"><button class="pri">다음: ${nx.lec}강 ${nx.title} →</button></a>` : '<button class="hot" data-act="lcmock" data-v="lec">8강 전체 섞어 풀기 →</button>'}</div>`
+<div class="row" style="margin-top:20px">${nx ? `<a href="#grammar-${nx.id}"><button class="pri">다음: ${nm(nx)} →</button></a>` : `<button class="hot" data-act="lcmock" data-v="${g.own || 'lec'}">전체 섞어 풀기 →</button>`}</div>`
   : `<div class="grid" style="align-items:start">${g.notes.map(n => `<div class="card"><h3>${n[0]}</h3><ul class="gpoints" style="padding-left:1.2em;margin:0">${n[1].map(p => `<li>${p}</li>`).join('')}</ul></div>`).join('')}</div>
-<div class="card" style="margin-top:16px"><div class="tip"><b>함정 주의</b><br>${g.trap}</div></div><div class="row" style="margin-top:20px">${go('mem', '암기하러 가기')}</div>`;
-  return `<a href="#grammar">← 문법 목차</a><h2 style="margin-top:12px">${g.lec}강. ${g.title}</h2><p class="mute">📌 ${g.sum}</p>
+${g.trap ? `<div class="card" style="margin-top:16px"><div class="tip"><b>함정 주의</b><br>${g.trap}</div></div>` : ''}<div class="row" style="margin-top:20px">${go('mem', '암기하러 가기')}</div>`;
+  return `<a href="#${OWN[g.own] || 'grammar'}">← ${g.own === 'gn' ? '필기노트 목차' : g.own === 'gi' ? '기출 단어장' : '문법 목차'}</a><h2 style="margin-top:12px">${nm(g)}</h2><p class="mute">📌 ${g.sum}</p>
 <div class="row" style="margin-bottom:16px">${tabs.map(t => `<button class="chip ${LC.tab === t[0] ? 'on' : ''}" data-act="lctab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body}`;
+}
+
+// ---------- 기출 단어장 · 필기노트 ----------
+const OWN = {gi:'gichul', gn:'gnote'};  // 자료 → 화면 이름
+const GI = {d:0};
+const lecCards = set => `<div class="grid" style="margin-bottom:32px">${set.map(g => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length, md = memDone(g), ma = memAll(g); return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
+ <div class="row" style="justify-content:space-between"><span class="tag">${g.own ? g.tag || '총정리' : g.lec + '강'}</span><span class="small mute">암기 ${md}/${ma}${g.q.length ? ` · 문제 ${ok}/${g.q.length}` : ''}</span></div>
+ <h3 style="margin-top:10px">${g.title}</h3><p class="small mute" style="margin:0">${g.sum}</p>
+ <div class="prog" style="margin-top:12px"><i style="width:${(md + ok) / (ma + g.q.length) * 100}%;background:var(--acc)"></i></div></div></a>`; }).join('')}</div>`;
+function vGichul() {
+  if (!hasGi) return `<h2>기출 단어장</h2>${lockCard()}`;
+  if (!GI.d) GI.d = shortDay(firstDay('gi') || GB + 1);
+  const n = GB + GI.d, g = GRAMMAR.find(x => x.id === 'gi' + GI.d), a = W.filter(x => x.lv === 'gi'), qs = GQ.filter(q => q.g.own === 'gi');
+  return `<h2>기출 단어장</h2>
+<p class="mute">30일 · 하루 단어 25개 + 콜로케이션 5개 + 변형 문제 3개. 외운 단어 ${a.filter(x => known(x.w)).length}/${a.length} · 맞힌 문제 ${qs.filter(q => S.gok[q.key]).length}/${qs.length}</p>
+<section class="card">${dayMap('gi', 'giday', n)}</section>
+<section class="card" id="gipanel" style="margin:20px 0;scroll-margin-top:72px">
+ <div class="row" style="justify-content:space-between"><h3 style="margin:0">DAY ${GI.d}</h3><span class="tag">${S.dayDone[n] ? '완료 ✓' : dayPct(n) + '% 외움'}</span></div>
+ <div class="row" style="margin-top:12px"><button class="pri" data-act="dayGo" data-v="${n}">카드로 외우기</button><button data-act="gilist" data-v="${n}">목록 보기 · 뜻 가리기</button><button class="hot" data-act="dayTest" data-v="${n}">단어 테스트 (${dayWords(n).length}문제)</button><button data-act="gilisten" data-v="${n}">🎧 듣기 테스트</button></div>
+</section>
+<div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">DAY ${GI.d} 변형 문제</h3><div class="row"><button data-act="greset" data-v="${g.id}">다시 풀기</button><button class="hot" data-act="lcmock" data-v="gi">⏱ ${qs.length}문제에서 섞어 실전</button></div></div>
+${gCards(g)}
+<div class="row" style="margin:20px 0 32px">${GI.d > 1 ? `<button data-act="giday" data-v="${n - 1}">← DAY ${GI.d - 1}</button>` : ''}${GI.d < NG ? `<button class="pri" data-act="giday" data-v="${n + 1}">DAY ${GI.d + 1} →</button>` : ''}</div>
+<h3>시험 전 총정리</h3>${lecCards([GICHUL.sum])}`;
+}
+function vGnote() {
+  if (!hasGn) return `<h2>문법 필기노트</h2>${lockCard()}`;
+  return `<div class="row" style="justify-content:space-between"><h2 style="margin:0">문법 필기노트</h2><button class="hot" data-act="lcmock" data-v="gn">⏱ 전체 문제 섞어 풀기</button></div>
+<p class="mute">필기를 읽고 → 가린 답을 떠올려 외우고 → 문제로 확인하는 순서예요. 암기 ${GNOTE.reduce((n, g) => n + memAll(g), 0)}개 · 문제 ${GNOTE.reduce((n, g) => n + g.q.length, 0)}개</p>${lecCards(GNOTE)}`;
 }
 
 function vGrammar(id) {
   const g = GRAMMAR.find(x => x.id === id);
   if (g && g.lec) return vLecture(g);
-  const CH = GRAMMAR.filter(x => !x.lec);
+  if (g && g.day) { GI.d = g.day; return vGichul(); }
+  const CH = GRAMMAR.filter(x => !x.lec && !x.own);
   if (!g) return `<h2>토익 문법</h2>
 <div class="row" style="justify-content:space-between"><h3 style="margin:0">문법 총정리 8강</h3><button class="hot" data-act="lcmock" data-v="lec">⏱ 8강 문제 섞어 풀기</button></div>
 <p class="mute">핵심 정리를 읽고 → 외울 것을 외우고 → 비슷한 문제로 확인하는 순서예요. 암기 ${LECTURE.reduce((n, g) => n + memAll(g), 0)}개 · 문제 ${LECTURE.reduce((n, g) => n + g.q.length, 0)}개</p>
-<div class="grid" style="margin-bottom:32px">${LECTURE.map(g => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length, md = memDone(g), ma = memAll(g); return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
- <div class="row" style="justify-content:space-between"><span class="tag">${g.lec}강</span><span class="small mute">암기 ${md}/${ma} · 문제 ${ok}/${g.q.length}</span></div>
- <h3 style="margin-top:10px">${g.title}</h3><p class="small mute" style="margin:0">${g.sum}</p>
- <div class="prog" style="margin-top:12px"><i style="width:${(md + ok) / (ma + g.q.length) * 100}%;background:var(--acc)"></i></div></div></a>`; }).join('')}</div>
+${lecCards(LECTURE)}
 <h3>챕터별 문법</h3><p class="mute">Part 5·6에 매번 나오는 핵심 문법을 챕터별로 정리했어요. 정리를 읽고 바로 아래 실전 문제로 확인하세요.</p>
 <div class="grid">${CH.map((g, n) => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length; return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
  <div class="row" style="justify-content:space-between"><span class="tag">${g.tag}</span><span class="small mute">${ok}/${g.q.length} 정답</span></div>
@@ -511,10 +556,10 @@ function gPick(k, v) {
 // ---------- Part 5 실전 ----------
 const M = {src:'', lv:'lv800', n:15, qs:null, i:0, score:0, picked:null, left:20, times:[], timer:null};
 function startMock() {
-  // src: '' 어휘+문법 / 'lec' 총정리 8강 전체 / 'lec1'… 한 강만
+  // src: '' 어휘+문법 / 'lec' 총정리 8강 전체 / 'gi' 기출 변형 문제 / 'gn' 필기노트 / 'lec1'… 한 강만
   const nv = M.src ? 0 : Math.round(M.n / 2), ng = M.n - nv;
   const vp = shuffle(W.filter(x => x.ex && inLv(x, M.lv, 0))).slice(0, nv).map(x => { const all = shuffle([x, ...distract(x, 3, true, true)]); return {text:blank(x.ex), done:hl(x.ex), opts:all.map(o => esc(o.w)), ans:all.indexOf(x), exp:`<b>${esc(x.w)}</b> ${esc(x.ko)} — ${esc(x.exKo)}<br>💡 ${esc(x.tip)}`, w:x.w}; });
-  const gp = shuffle(GQ.filter(q => !M.src || (M.src === 'lec' ? q.g.lec : q.g.id === M.src))).slice(0, ng).map(q => ({text:esc(q.text), done:esc(q.text), opts:q.opts.map(esc), ans:q.ans, exp:`[${q.g.title}] ${esc(q.exp)}`, gk:q.key}));
+  const gp = shuffle(GQ.filter(q => !M.src || (M.src === 'lec' ? q.g.lec && !q.g.own : OWN[M.src] ? q.g.own === M.src : q.g.id === M.src))).slice(0, ng).map(q => ({text:esc(q.text), done:esc(q.text), opts:q.opts.map(esc), ans:q.ans, exp:`[${q.g.title}] ${esc(q.exp)}`, gk:q.key}));
   M.qs = shuffle([...vp, ...gp]); M.i = 0; M.score = 0; M.picked = null; M.times = [];
   render(); mTimer();
 }
@@ -532,12 +577,13 @@ function mPick(v) {
   if (M.i === M.qs.length - 1) { S.mock.push({at:Date.now(), d:today(), s:M.score, n:M.qs.length, t:Math.round(M.times.reduce((a, b) => a + b, 0) / M.times.length)}); S.mock = S.mock.slice(-10); save(); }
   render();
 }
+const MSRC = [['', '어휘 + 문법'], ['lec', '문법 총정리 8강'], ...(hasGi ? [['gi', '기출 변형 문제']] : []), ...(hasGn ? [['gn', '필기노트']] : [])];
 function vMock() {
   if (!M.qs) return `<h2>Part 5 실전 모의</h2>
 <p class="mute">실제 토익 Part 5처럼 어휘 문제와 문법 문제가 섞여 나와요. 900점을 노린다면 <b>문제당 20초 안에</b> 풀어야 Part 7 시간을 벌 수 있어요.</p>
 <div class="card" style="max-width:720px">
- <h3>문제 종류</h3><div class="row">${[['', '어휘 + 문법'], ['lec', '문법 총정리 8강']].map(([k, v]) => `<button class="chip ${M.src === k ? 'on' : ''}" data-act="msrc" data-v="${k}">${v}</button>`).join('')}</div>
- ${M.src ? '' : `<h3 style="margin-top:18px">어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], 'nor')}</div>`}
+ <h3>문제 종류</h3><div class="row">${MSRC.map(([k, v]) => `<button class="chip ${M.src === k ? 'on' : ''}" data-act="msrc" data-v="${k}">${v}</button>`).join('')}</div>
+ ${M.src ? '' : `<h3 style="margin-top:18px">어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], ['nor', 'gi'])}</div>`}
  <h3 style="margin-top:18px">문제 수</h3><div class="row">${[10, 15, 30].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-act="mn" data-v="${n}">${n}문제</button>`).join('')}</div>
  <button class="hot" data-act="mstart" style="margin-top:16px;width:100%">시작 (문제당 20초)</button>
 </div>
@@ -646,7 +692,7 @@ app.addEventListener('submit', async e => {
 // 다른 기기의 기록이 합쳐졌을 때: 저장하고, 입력·재생 중이 아니면 화면을 새로 그려요
 SYNC.onMerge = () => {
   store();
-  [...lvDays('basic'), ...lvDays('nor')].forEach(d => { if (!S.dayDone[d] && dayWords(d).every(x => known(x.w))) S.dayDone[d] = today(); });
+  Object.keys(COURSE).flatMap(lvDays).forEach(d => { if (!S.dayDone[d] && dayWords(d).every(x => known(x.w))) S.dayDone[d] = today(); });
   save();
   if (!T.playing && !/INPUT|SELECT/.test(document.activeElement.tagName) && !document.querySelector('.dlg')) render();
 };
@@ -663,20 +709,21 @@ function vPrefs() {
  <label class="row" style="margin-top:8px"><input type="checkbox" id="autosay" ${S.autoSay ? 'checked' : ''} style="min-height:auto;width:20px;height:20px"> 카드 넘길 때 자동으로 발음 듣기</label>
  <button data-act="say" data-t="The quarterly report will be distributed to all department heads." style="margin-top:10px">🔊 예문으로 테스트</button></div>
 <div class="card"><h3>목표</h3>
- <label>하루 목표 (DAY)<br><select id="goal">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${S.goalDays === n ? 'selected' : ''}>하루 ${n}과 (${course() === 'nor' ? '약 ' + n * 40 : n * 20}단어)</option>`).join('')}</select></label>
+ <label>하루 목표 (DAY)<br><select id="goal">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${S.goalDays === n ? 'selected' : ''}>하루 ${n}과 (${COURSE[course()].per.replace(/\d+/, x => x * n)}단어)</option>`).join('')}</select></label>
  <label style="display:block;margin-top:12px">토익 시험일 (D-day)<br><input id="dday" type="date" value="${esc(S.dday)}"></label>
  <button data-act="resetask" style="background:var(--bad);color:#fff;margin-top:8px">학습 기록 초기화</button></div>
 ${syncCard()}</div>`;
 }
 
 // ---------- 라우터 ----------
-const NAV = ['home', 'learn', 'list', 'quiz', 'listen', 'grammar', 'trend', 'mock', 'notes', 'prefs'];
+const NAV = ['home', 'learn', 'list', 'quiz', 'listen', 'gichul', 'grammar', 'gnote', 'trend', 'mock', 'notes', 'prefs'];
 function render() {
   const h = location.hash.slice(1) || 'home';
-  const base = h.startsWith('grammar') ? 'grammar' : NAV.includes(h) ? h : 'home';
+  const g = h.startsWith('grammar-') && GRAMMAR.find(x => x.id === h.slice(8)), page = NAV.includes(h) ? h : h.startsWith('grammar') ? 'grammar' : 'home';
+  const base = g && g.own ? OWN[g.own] : page;
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + base));
   if (base !== 'mock') clearInterval(M.timer);
-  const v = {home:vHome, learn:vLearn, list:vList, quiz:vQuiz, listen:vListen, grammar:() => vGrammar(h.slice(8)), trend:vTrend, mock:vMock, notes:vNotes, prefs:vPrefs}[base];
+  const v = {home:vHome, learn:vLearn, list:vList, quiz:vQuiz, listen:vListen, gichul:vGichul, grammar:() => vGrammar(h.slice(8)), gnote:vGnote, trend:vTrend, mock:vMock, notes:vNotes, prefs:vPrefs}[page];
   app.innerHTML = v();
 }
 let lastBase = '';
@@ -703,6 +750,9 @@ app.addEventListener('click', e => {
     case 'llv': L.lv = v; L.th = ''; L.day = firstDay(v); buildDeck(); render(); break;
     case 'dayGo': L.lv = dayLv(+v); L.day = +v; L.f = dayPct(+v) === 100 ? 'all' : 'todo'; L.init = 1; buildDeck(); location.hash = 'learn'; render(); scrollTo(0, 0); break;
     case 'dayTest': Q.lv = dayLv(+v); Q.day = +v; Q.type = 'mix'; Q.n = dayWords(+v).length; startQuiz(); scrollTo(0, 0); break;
+    case 'giday': GI.d = shortDay(+v); if (location.hash !== '#gichul') location.hash = 'gichul'; render(); $('gipanel').scrollIntoView({block:'start', behavior:'smooth'}); break;
+    case 'gilist': T.lv = 'gi'; T.day = +v; T.q = ''; location.hash = 'list'; break;
+    case 'gilisten': LQ.lv = 'gi'; LQ.day = +v; LQ.mode = 'word'; LQ.n = 30; startListen(); location.hash = 'listen'; break;
     case 'planMore': { const n = planMore(); render(); if (n) toast(`${dayName(n)}을 오늘 목표에 추가했어요`); break; }
     case 'tlv': T.lv = v; T.day = 0; render(); break;
     case 'unhide': el.classList.toggle('hide'); break;
@@ -740,7 +790,7 @@ app.addEventListener('click', e => {
     case 'mlv': M.lv = v; render(); break;
     case 'mn': M.n = +v; render(); break;
     case 'mstart': startMock(); break;
-    case 'mreset': M.qs = null; if (M.src !== 'lec') M.src = ''; render(); break;
+    case 'mreset': M.qs = null; if (!MSRC.some(s => s[0] === M.src)) M.src = ''; render(); break;
     case 'mpick': mPick(+v); break;
     case 'mnext': if (moveQ(M, M.qs, 1)) { mTimer(); render(); } break;
     case 'mprev': clearInterval(M.timer); if (M.picked == null && M.qs[M.i]) M.qs[M.i].left = M.left; moveQ(M, M.qs, -1); break;

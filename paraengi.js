@@ -1,4 +1,4 @@
-// 파랭이 코스 열기: 단어 목록은 암호화된 paraengi.json으로만 올라가 있어요.
+// 파랭이 코스·기출 단어장·필기노트 열기: 자료는 암호화된 paraengi.json으로만 올라가 있어요.
 // 비밀번호를 한 번 맞히면 이 기기(localStorage)에 저장하고, 다음부터는 바로 열려요.
 const PARAENGI = {
   key: 'toeic-paraengi',
@@ -15,9 +15,11 @@ const PARAENGI = {
   }
 };
 // 이 컴퓨터에 원본 파일(norangi.js)이 없으면, 저장해 둔 단어를 꺼내 써요
-if (typeof NORANGI === 'undefined') {
+if (typeof NORANGI === 'undefined' || typeof GICHUL === 'undefined' || typeof GNOTE === 'undefined') {
   try {
-    const v = JSON.parse(localStorage.getItem(PARAENGI.key) || 'null');
-    if (v && v.words && v.words.length) { window.NORANGI = v.words; window.EXTRA_EX = v.ex; }
+    const v = JSON.parse(localStorage.getItem(PARAENGI.key) || 'null') || {};
+    if (typeof NORANGI === 'undefined' && v.words && v.words.length) { window.NORANGI = v.words; window.EXTRA_EX = v.ex; }
+    if (typeof GICHUL === 'undefined' && v.gichul) window.GICHUL = v.gichul;
+    if (typeof GNOTE === 'undefined' && v.gnote) window.GNOTE = v.gnote;
   } catch (e) {}
 }
