@@ -5,7 +5,7 @@ const W = [];
 DAYS.forEach((d, i) => d.w.forEach(a => W.push({lv:'basic', day:i + 1, w:a[0], pos:a[1], ko:a[2], pr:a[3], mn:a[4], pic:a[5], ex:a[6], exKo:a[7], tip:a[8], th:d.t})));
 for (const k in WORD_DATA) WORD_DATA[k].forEach(a => W.push({lv:k, day:0, w:a[0], pos:a[1], ko:a[2], pr:a[3], mn:a[4], pic:a[5], ex:a[6], exKo:a[7], tip:a[8], th:a[9]}));
 // 파랭이 코스: 단어 파일이 있거나 비밀번호로 열었을 때만 켜져요. day는 101~130 (= 파랭이 DAY 1~30)
-const hasDay = lv => lv === 'basic' || lv === 'nor' || lv === 'gi';
+const hasDay = lv => lv === 'basic' || lv === 'nor' || lv === 'gi' || lv === 'gv';
 const NB = 100, hasNor = typeof NORANGI !== 'undefined';
 if (hasNor) {
   LV.nor = '파랭이';
@@ -33,6 +33,20 @@ if (hasGi) {
 }
 const NG = hasGi ? Math.max(...GICHUL.words.map(a => a[0])) : 0;
 if (hasGn) GNOTE.forEach((g, n) => GRAMMAR.push(Object.assign(g, {own:'gn', lec:n + 1, tag:'필기노트', q:g.q.map(lecQ)})));
+// 필기 단어장: 필기노트에 나오는 영어 단어. day는 301~ (= 필기 DAY 1~)
+const VB = 300, hasGv = typeof GVOCA !== 'undefined', NV = hasGv ? GVOCA.length : 0;
+if (hasGv) {
+  LV.gv = '필기 단어장';
+  const base = {};
+  W.forEach(x => { if (!base[x.w] || (!base[x.w].mn && x.mn)) base[x.w] = x; });
+  GVOCA.forEach((d, i) => {
+    d.w.forEach(([w, pos, ko, ex, exKo, tip, g]) => {
+      const o = Object.hasOwn(base, w) ? base[w] : {}, b = o.pos && o.pos[0] === pos[0] ? o : {};  // 품사가 다르면 발음·연상법이 달라서 빌리지 않아요
+      W.push({lv:'gv', day:VB + i + 1, w, pos, ko, pr:b.pr || '', mn:b.mn || '', pic:b.pic || '', ex, exKo, tip, g, th:'필기 단어장'});
+    });
+    GRAMMAR.push({id:'gv' + (i + 1), own:'gv', day:i + 1, title:'필기 단어장 DAY ' + (i + 1), tag:'필기 단어', q:d.q.map(lecQ)});
+  });
+}
 const lecSet = g => g.own === 'gn' ? GNOTE : g.own === 'gi' ? [GICHUL.sum] : LECTURE;
 const byW = {};
 W.forEach(x => { if (!Object.hasOwn(byW, x.w)) byW[x.w] = x; });
@@ -43,7 +57,12 @@ const GQ = [];
 GRAMMAR.forEach(g => g.q.forEach((q, i) => GQ.push({g, i, key:g.id + ':' + i, text:q[0], opts:q[1], ans:q[2], exp:q[3]})));
 
 // ---------- 저장 ----------
-const KEY = 'toeic900-v1';
+// 두 사람이 따로 기록해요. 이 기기를 쓰는 사람은 'toeic-who'에 저장
+const PEOPLE = {gah:{n:'갛', c:'#1f6fd1'}, eun:{n:'은', c:'#e8553f'}};
+const OLD_KEY = 'toeic900-v1';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let WHO = lsGet('toeic-who'); if (!Object.hasOwn(PEOPLE, WHO || '')) WHO = '';
+const KEY = OLD_KEY + ':' + WHO;
 const DEF = {box:{}, wrong:{}, star:{}, gw:{}, gok:{}, days:{}, mock:[], rate:0.9, acc:'en-US', daily:20, dday:'', autoSay:true, dayDone:{}, plan:null, goalDays:2, course:'nor'};
 let S = {...DEF};
 const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v) S = {...DEF, ...v}; return !!v; } catch (e) { return false; } };
@@ -63,22 +82,24 @@ const today = () => ds(new Date());
 const box = w => S.box[w] || 0;
 const known = w => box(w) >= 2;
 const tick = () => { S.days[today()] = (S.days[today()] || 0) + 1; save(); };
-const streak = () => { let n = 0; const d = new Date(); if (!S.days[ds(d)]) d.setDate(d.getDate() - 1); while (S.days[ds(d)]) { n++; d.setDate(d.getDate() - 1); } return n; };
+const streakOf = days => { let n = 0; const d = new Date(); if (!days[ds(d)]) d.setDate(d.getDate() - 1); while (days[ds(d)]) { n++; d.setDate(d.getDate() - 1); } return n; };
+const streak = () => streakOf(S.days);
 const dday = () => S.dday ? Math.round((new Date(S.dday + 'T00:00') - new Date(today() + 'T00:00')) / 864e5) : null;
 const toast = t => { const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 1800); };
 const lvChips = (cur, act, extra = [], skip = []) => [...Object.entries(LV).filter(e => !skip.includes(e[0])), ...extra].map(([k, v]) => `<button class="chip ${cur === k ? 'on' : ''}" data-act="${act}" data-v="${k}">${v}</button>`).join('');
 // ---------- DAY 목표 ----------
 const dayWords = d => W.filter(x => x.day === d);
-const COURSE = {basic:{name:'기초', from:0, len:ND, per:'20'}, nor:{name:'파랭이', from:NB, len:NN, per:'약 40'}, gi:{name:'기출', from:GB, len:NG, per:'30'}};
-const dayLv = d => d > GB ? 'gi' : d > NB ? 'nor' : 'basic';
+const COURSE = {basic:{name:'기초', from:0, len:ND, per:'20'}, nor:{name:'파랭이', from:NB, len:NN, per:'약 40'}, gi:{name:'기출', from:GB, len:NG, per:'30'}, gv:{name:'필기 단어', from:VB, len:NV, per:'약 40'}};
+const dayTitle = d => dayLv(d) === 'basic' ? DAYS[d - 1].t : dayLv(d) === 'gv' ? GVOCA[shortDay(d) - 1].t : '';
+const dayLv = d => d > VB ? 'gv' : d > GB ? 'gi' : d > NB ? 'nor' : 'basic';
 const shortDay = d => d - COURSE[dayLv(d)].from;
 const dayName = d => (dayLv(d) === 'basic' ? '' : COURSE[dayLv(d)].name + ' ') + 'DAY ' + shortDay(d);
 const nextDay = d => shortDay(d) === COURSE[dayLv(d)].len ? 0 : d + 1;
 const inLv = (x, lv, day) => lv === 'all' ? uniq(x) : x.lv === lv && (!hasDay(lv) || !day || x.day === day);
 const prt = x => x.pr ? `[${esc(x.pr)}]` : '';
-const tipName = x => x.lv === 'nor' ? '함께 보기' : x.lv === 'gi' ? '출제 포인트' : '토익 포인트';
+const tipName = x => x.lv === 'nor' ? '함께 보기' : x.lv === 'gv' ? '필기 포인트' : x.lv === 'gi' ? '출제 포인트' : '토익 포인트';
 const dayPct = d => { const a = dayWords(d); return Math.round(a.filter(x => known(x.w)).length / a.length * 100); };
-const course = () => hasGi && S.course === 'gi' ? 'gi' : hasNor && S.course !== 'basic' ? 'nor' : 'basic';  // 오늘의 목표로 삼는 코스
+const course = () => hasGv && S.course === 'gv' ? 'gv' : hasGi && S.course === 'gi' ? 'gi' : hasNor && S.course !== 'basic' ? 'nor' : 'basic';  // 오늘의 목표로 삼는 코스
 const lvDays = lv => Array.from({length:COURSE[lv].len}, (_, i) => COURSE[lv].from + i + 1);
 const firstDay = lv => hasDay(lv) ? lvDays(lv).find(d => !S.dayDone[d]) || 0 : 0;
 function plan() {
@@ -100,7 +121,7 @@ function checkDay(w) {
 }
 const daySel = (id, cur, lv = 'basic') => {
   const opt = (n, t) => `<option value="${n}" ${cur === n ? 'selected' : ''}>DAY ${shortDay(n)}${t} ${S.dayDone[n] ? '✓' : dayPct(n) ? dayPct(n) + '%' : ''}</option>`;
-  return `<select id="${id}" aria-label="DAY 선택"><option value="0">DAY 전체 (${W.filter(x => x.lv === lv).length}단어)</option>${lvDays(lv).map(n => opt(n, ' · ' + (lv === 'basic' ? DAYS[n - 1].t : dayWords(n).length + '단어'))).join('')}</select>`;
+  return `<select id="${id}" aria-label="DAY 선택"><option value="0">DAY 전체 (${W.filter(x => x.lv === lv).length}단어)</option>${lvDays(lv).map(n => opt(n, ' · ' + (dayTitle(n) || dayWords(n).length + '단어'))).join('')}</select>`;
 };
 const boxLabel = w => ['새 단어', '헷갈림', '외움', '완벽'][box(w)];
 const boxDot = w => `<span title="${boxLabel(w)}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${['var(--line)','var(--acc)','var(--blue)','var(--ok)'][box(w)]}"></span>`;
@@ -135,7 +156,7 @@ function optsHTML(opts, picked, ans, act) {
 function distract(word, n, samePos, needEx) {
   // 뜻이 겹치는 단어(예: entirely·completely)는 보기에서 빼서 정답이 둘이 되지 않게 해요
   const ks = x => x.ko.replace(/\([^)]*\)/g, '').split(/[,;\/]/).map(t => t.replace(/[~\s.]/g, '')).filter(Boolean);
-  const mine = ks(word), ok = x => x.w !== word.w && !ks(x).some(k => mine.includes(k)) && (!needEx || x.ex);
+  const mine = ks(word), ok = x => x.w !== word.w && !ks(x).some(k => mine.includes(k)) && (!needEx || x.ex && !(word.g && x.g === word.g));
   let pool = W.filter(x => x.lv === word.lv && (!samePos || x.pos === word.pos) && ok(x));
   if (pool.length < n) pool = W.filter(x => uniq(x) && (!samePos || x.pos[0] === word.pos[0]) && ok(x));
   if (pool.length < n) pool = W.filter(x => uniq(x) && ok(x));
@@ -151,11 +172,11 @@ function grade(word, ok) {
 
 // ---------- 파랭이 열기 ----------
 const lockCard = () => `<section class="card" id="lock" style="margin-bottom:20px;border:3px solid var(--blue)">
- <h3>🔒 ${hasNor ? '새 자료 열기: 기출 단어장 · 필기노트' : '파랭이 · 기출 단어장 · 필기노트 열기'}</h3><p style="margin:0 0 12px">${hasNor ? '자료가 추가됐어요. 파랭이 비밀번호를 한 번만 더 입력해 주세요. 학습 기록은 그대로 있어요.' : '비밀번호는 이 기기에서 한 번만 입력하면 돼요.'}</p>
+ <h3>🔒 ${hasNor ? '새 자료 열기: ' + [hasGi ? '' : '기출 단어장', hasGn ? '' : '필기노트', hasGv ? '' : '필기 단어장'].filter(Boolean).join(' · ') : '파랭이 · 기출 단어장 · 필기노트 · 필기 단어장 열기'}</h3><p style="margin:0 0 12px">${hasNor ? '자료가 추가됐어요. 파랭이 비밀번호를 한 번만 더 입력해 주세요. 학습 기록은 그대로 있어요.' : '비밀번호는 이 기기에서 한 번만 입력하면 돼요.'}</p>
  <form id="lockf" class="row"><input id="lockpw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="비밀번호" aria-label="파랭이 비밀번호" style="flex:1;min-width:180px"><button class="pri" id="lockb">열기</button></form>
  <p id="lockm" class="small" role="status" style="margin:8px 0 0;color:var(--bad)"></p></section>`;
-const unlocked = hasNor && hasGi && hasGn;
-const lockLink = () => unlocked ? '' : `<a href="#home"><button class="chip">🔒 ${hasNor ? '기출 단어장' : '파랭이·기출'} 열기</button></a>`;
+const unlocked = hasNor && hasGi && hasGn && hasGv;
+const lockLink = () => unlocked ? '' : `<a href="#home"><button class="chip">🔒 ${hasNor ? '새 자료' : '파랭이·기출'} 열기</button></a>`;
 app.addEventListener('submit', async e => {
   if (e.target.id !== 'lockf') return;
   e.preventDefault();
@@ -170,9 +191,9 @@ app.addEventListener('submit', async e => {
 });
 
 // ---------- 홈 ----------
-const dayMap = (lv, act, cur, p = []) => `<div class="days">${lvDays(lv).map(n => { const ok = S.dayDone[n], pc = dayPct(n); return `<button class="dt ${ok ? 'done' : ''} ${n === cur || p.includes(n) ? 'today' : ''}" data-act="${act}" data-v="${n}" title="${lv === 'basic' ? DAYS[n - 1].t : dayName(n)}" style="${!ok && pc ? `background:linear-gradient(to top,var(--soft2) ${pc}%,var(--card) ${pc}%)` : ''}"><b>DAY ${shortDay(n)}</b><span>${lv === 'basic' ? DAYS[n - 1].t.split('·')[0] : dayWords(n).length + '단어'}</span></button>`; }).join('')}</div>`;
+const dayMap = (lv, act, cur, p = []) => `<div class="days">${lvDays(lv).map(n => { const ok = S.dayDone[n], pc = dayPct(n); return `<button class="dt ${ok ? 'done' : ''} ${n === cur || p.includes(n) ? 'today' : ''}" data-act="${act}" data-v="${n}" title="${esc(dayTitle(n) || dayName(n))}" style="${!ok && pc ? `background:linear-gradient(to top,var(--soft2) ${pc}%,var(--card) ${pc}%)` : ''}"><b>DAY ${shortDay(n)}</b><span>${lv === 'basic' ? DAYS[n - 1].t.split('·')[0] : dayWords(n).length + '단어'}</span></button>`; }).join('')}</div>`;
 function vHome() {
-  const TW = W.filter(x => x.lv !== 'nor' && x.lv !== 'gi'), tw = TW[Math.floor(new Date(today() + 'T00:00') / 864e5) % TW.length];
+  const TW = W.filter(x => x.lv !== 'nor' && x.lv !== 'gi' && x.lv !== 'gv'), tw = TW[Math.floor(new Date(today() + 'T00:00') / 864e5) % TW.length];
   const p = plan(), goal = S.goalDays, doneT = p.filter(d => S.dayDone[d]).length;
   const co = course(), all = lvDays(co), short = shortDay, title = COURSE[co].name;
   const doneAll = all.filter(d => S.dayDone[d]).length, rem = all.length - doneAll, d = dday();
@@ -185,15 +206,15 @@ function vHome() {
   const steps = [['learn', `${title} DAY ${p.map(short).join('·') || '–'} 카드 암기`, '뜻과 예문 보며 외웠어요 체크'], ['list', '전체 암기 틀어두기', '이동하며 귀로 반복'], ['quiz', 'DAY 테스트', '80% 넘으면 다음 과로'], ['grammar', '문법 1챕터', '핵심 정리 + 문제'], ['mock', 'Part 5 실전', '문제당 20초 연습'], ['notes', '오답노트', '틀린 것만 다시']];
   const planCard = n => { const pc = dayPct(n), ok = S.dayDone[n]; return `<div class="card" style="padding:16px">
    <div class="row" style="justify-content:space-between"><b class="big" style="font-size:22px;margin:0">DAY ${short(n)}</b><span class="tag">${ok ? '완료 ✓' : pc + '%'}</span></div>
-   <div class="mute small">${dayLv(n) === 'basic' ? DAYS[n - 1].t : COURSE[dayLv(n)].name} · ${dayWords(n).length}단어</div>
+   <div class="mute small">${dayTitle(n) || COURSE[dayLv(n)].name} · ${dayWords(n).length}단어</div>
    <div class="prog" style="margin:10px 0"><i style="width:${ok ? 100 : pc}%;${ok ? 'background:var(--ok)' : ''}"></i></div>
    <div class="row"><button class="pri" data-act="dayGo" data-v="${n}">외우기</button><button data-act="dayTest" data-v="${n}">테스트</button></div></div>`; };
-  const coBtn = hasNor || hasGi ? `<div class="row" style="margin-bottom:12px">${Object.keys(COURSE).filter(k => COURSE[k].len).map(k => [k, COURSE[k].name + ' 코스']).map(([k, v]) => `<button class="chip ${co === k ? 'on' : ''}" data-act="course" data-v="${k}">${v}</button>`).join('')}</div>` : '';
+  const coBtn = hasNor || hasGi || hasGv ? `<div class="row" style="margin-bottom:12px">${Object.keys(COURSE).filter(k => COURSE[k].len).map(k => [k, COURSE[k].name + ' 코스']).map(([k, v]) => `<button class="chip ${co === k ? 'on' : ''}" data-act="course" data-v="${k}">${v}</button>`).join('')}</div>` : '';
   return `
 ${unlocked ? '' : lockCard()}
 <section class="hero">
  <div>
-  ${syncChip()}${coBtn}<p class="tag">오늘의 목표 · 하루 ${goal}과</p>
+  <div class="row" style="margin-bottom:10px"><span class="tag"><i class="du-key" style="background:${PEOPLE[WHO].c}"></i>${PEOPLE[WHO].n}의 기록</span>${syncChip()}</div>${coBtn}<p class="tag">오늘의 목표 · 하루 ${goal}과</p>
   <h1>${p.length ? `오늘은 ${co === 'basic' ? '' : title + ' '}DAY ${p.map(short).join(' · DAY ')}` : `${title} ${all.length}일 완주! 🎉`}</h1>
   <p>${pace}</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));margin:16px 0">${p.map(planCard).join('')}</div>
@@ -209,7 +230,8 @@ ${unlocked ? '' : lockCard()}
   <div class="exs small" style="margin-top:8px">${hl(tw.ex)} ${sayBtn(tw.ex, '🔊')}<br><span class="mute">${esc(tw.exKo)}</span></div>
  </div>
 </section>
-${['gi', 'nor', 'basic'].filter(lv => COURSE[lv].len && (lv !== 'gi' || co === 'gi')).map(lv => `<section class="card" style="margin-top:24px">
+${duelCard()}
+${['gv', 'gi', 'nor', 'basic'].filter(lv => COURSE[lv].len && (lv !== 'gi' && lv !== 'gv' || co === lv)).map(lv => `<section class="card" style="margin-top:24px">
  <div class="row" style="justify-content:space-between"><h3 style="margin:0">${COURSE[lv].name} ${COURSE[lv].len}일 지도</h3><span class="small mute">${W.filter(x => x.lv === lv).length}단어 · 칸을 누르면 바로 외우기</span></div>
  <div style="margin-top:12px">${dayMap(lv, 'dayGo', 0, p)}</div>
 </section>`).join('')}
@@ -242,7 +264,7 @@ function vLearn() {
   const back = L.hist.length ? '<button data-act="lback">← 이전 단어</button>' : '';
   if (!c) return top + `<div class="card" style="text-align:center"><div class="pic">🎉☁️</div><h3>${hasDay(L.lv) && L.day ? dayName(L.day) + ' 단어를 다 외웠어요!' : '이 범위는 다 외웠어요!'}</h3><p class="mute">테스트로 확인하고 다음 과로 넘어가요.</p><div class="row" style="justify-content:center">${back}${hasDay(L.lv) && L.day ? `<button class="pri" data-act="dayTest" data-v="${L.day}">${dayName(L.day)} 테스트</button>${nextDay(L.day) ? `<button class="hot" data-act="dayGo" data-v="${nextDay(L.day)}">${dayName(nextDay(L.day))} 시작 →</button>` : ''}` : '<a href="#quiz"><button class="pri">퀴즈로 확인하기</button></a>'}</div></div>`;
   return top + `
-<div class="row small mute" style="justify-content:space-between;margin-bottom:6px"><span>${L.i + 1} / ${L.deck.length}</span><span>${boxDot(c.w)} ${boxLabel(c.w)} · ${c.day ? dayName(c.day) + ' ' : ''}${c.lv === 'nor' || c.lv === 'gi' ? '' : c.th}</span></div>
+<div class="row small mute" style="justify-content:space-between;margin-bottom:6px"><span>${L.i + 1} / ${L.deck.length}</span><span>${boxDot(c.w)} ${boxLabel(c.w)} · ${c.day ? dayName(c.day) + ' ' : ''}${c.lv === 'nor' || c.lv === 'gi' ? '' : c.lv === 'gv' ? esc(dayTitle(c.day)) : c.th}</span></div>
 <div class="prog" style="margin-bottom:14px"><i style="width:${(L.i) / L.deck.length * 100}%"></i></div>
 <div class="card flash" data-act="flip" style="max-width:720px;margin:auto">
  <div class="row" style="justify-content:space-between"><span class="tag">${c.day ? dayName(c.day) : LV[c.lv]}${c.pos ? ' · ' + esc(c.pos) : ''}</span><div class="row"><button class="ico" data-act="star" data-w="${esc(c.w)}" aria-label="별표">${S.star[c.w] ? '★' : '☆'}</button></div></div>
@@ -304,7 +326,7 @@ function vList() {
 <div class="list">${a.map((x, i) => `<div class="li" id="row${i}" style="${T.cur === i ? 'outline:3px solid var(--acc)' : ''}">
  ${boxDot(x.w)}
  <div><span class="en ${T.hide === 'en' ? 'hide' : ''}" data-act="unhide">${esc(x.w)}</span> <span class="small mute">${prt(x)} ${esc(x.pos)}</span></div>
- <div class="ko ${T.hide === 'ko' ? 'hide' : ''}" data-act="unhide">${esc(x.ko)} <span class="small mute">${x.pic}</span>${x.lv === 'gi' && x.tip ? `<div class="small mute">${esc(x.tip)}</div>` : ''}</div>
+ <div class="ko ${T.hide === 'ko' ? 'hide' : ''}" data-act="unhide">${esc(x.ko)} <span class="small mute">${x.pic}</span>${(x.lv === 'gi' || x.lv === 'gv') && x.tip ? `<div class="small mute">${esc(x.tip)}</div>` : ''}</div>
  <div class="row" style="flex-wrap:nowrap">${sayBtn(x.w, '🔊')}<button class="ico" data-act="star" data-w="${esc(x.w)}" aria-label="별표">${S.star[x.w] ? '★' : '☆'}</button></div>
 </div>`).join('') || '<p class="mute">검색 결과가 없어요.</p>'}</div>`;
 }
@@ -491,27 +513,33 @@ ${g.trap ? `<div class="card" style="margin-top:16px"><div class="tip"><b>함정
 }
 
 // ---------- 기출 단어장 · 필기노트 ----------
-const OWN = {gi:'gichul', gn:'gnote'};  // 자료 → 화면 이름
-const GI = {d:0};
+const OWN = {gi:'gichul', gn:'gnote', gv:'gvoca'};  // 자료 → 화면 이름
+const GI = {gi:0, gv:0};  // 단어장마다 보고 있는 DAY
 const lecCards = set => `<div class="grid" style="margin-bottom:32px">${set.map(g => { const ok = g.q.filter((_, i) => S.gok[g.id + ':' + i]).length, md = memDone(g), ma = memAll(g); return `<a href="#grammar-${g.id}" style="text-decoration:none;color:inherit"><div class="card" style="height:100%">
  <div class="row" style="justify-content:space-between"><span class="tag">${g.own ? g.tag || '총정리' : g.lec + '강'}</span><span class="small mute">암기 ${md}/${ma}${g.q.length ? ` · 문제 ${ok}/${g.q.length}` : ''}</span></div>
  <h3 style="margin-top:10px">${g.title}</h3><p class="small mute" style="margin:0">${g.sum}</p>
  <div class="prog" style="margin-top:12px"><i style="width:${(md + ok) / (ma + g.q.length) * 100}%;background:var(--acc)"></i></div></div></a>`; }).join('')}</div>`;
 function vGichul() {
   if (!hasGi) return `<h2>기출 단어장</h2>${lockCard()}`;
-  if (!GI.d) GI.d = shortDay(firstDay('gi') || GB + 1);
-  const n = GB + GI.d, g = GRAMMAR.find(x => x.id === 'gi' + GI.d), a = W.filter(x => x.lv === 'gi'), qs = GQ.filter(q => q.g.own === 'gi');
-  return `<h2>기출 단어장</h2>
-<p class="mute">30일 · 하루 단어 25개 + 콜로케이션 5개 + 변형 문제 3개. 외운 단어 ${a.filter(x => known(x.w)).length}/${a.length} · 맞힌 문제 ${qs.filter(q => S.gok[q.key]).length}/${qs.length}</p>
-<section class="card">${dayMap('gi', 'giday', n)}</section>
+  return vBook('gi', '기출 단어장', '30일 · 하루 단어 25개 + 콜로케이션 5개 + 변형 문제 3개.', '변형 문제') + `<h3>시험 전 총정리</h3>${lecCards([GICHUL.sum])}`;
+}
+function vGvoca() {
+  if (!hasGv) return `<h2>필기 단어장</h2>${lockCard()}`;
+  return vBook('gv', '필기 단어장', `문법 필기노트에 나오는 영어 단어·표현을 단원 순서로 모두 모았어요. 카드로 외우고 → 테스트하고 → 헷갈리는 짝 문제로 마무리하세요. DAY ${NV}는 아는지 확인만 하는 쉬운 단어예요.`, '헷갈리는 짝 문제');
+}
+function vBook(lv, name, intro, qname) {
+  if (!GI[lv]) GI[lv] = shortDay(firstDay(lv) || COURSE[lv].from + 1);
+  const D = GI[lv], n = COURSE[lv].from + D, g = GRAMMAR.find(x => x.id === lv + D), a = W.filter(x => x.lv === lv), qs = GQ.filter(q => q.g.own === lv && q.g.day);
+  return `<h2>${name}</h2>
+<p class="mute">${intro} 외운 단어 ${a.filter(x => known(x.w)).length}/${a.length} · 맞힌 문제 ${qs.filter(q => S.gok[q.key]).length}/${qs.length}</p>
+<section class="card">${dayMap(lv, 'giday', n)}</section>
 <section class="card" id="gipanel" style="margin:20px 0;scroll-margin-top:72px">
- <div class="row" style="justify-content:space-between"><h3 style="margin:0">DAY ${GI.d}</h3><span class="tag">${S.dayDone[n] ? '완료 ✓' : dayPct(n) + '% 외움'}</span></div>
+ <div class="row" style="justify-content:space-between"><h3 style="margin:0">DAY ${D}${dayTitle(n) ? ' · ' + dayTitle(n) : ''}</h3><span class="tag">${S.dayDone[n] ? '완료 ✓' : dayPct(n) + '% 외움'}</span></div>
  <div class="row" style="margin-top:12px"><button class="pri" data-act="dayGo" data-v="${n}">카드로 외우기</button><button data-act="gilist" data-v="${n}">목록 보기 · 뜻 가리기</button><button class="hot" data-act="dayTest" data-v="${n}">단어 테스트 (${dayWords(n).length}문제)</button><button data-act="gilisten" data-v="${n}">🎧 듣기 테스트</button></div>
 </section>
-<div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">DAY ${GI.d} 변형 문제</h3><div class="row"><button data-act="greset" data-v="${g.id}">다시 풀기</button><button class="hot" data-act="lcmock" data-v="gi">⏱ ${qs.length}문제에서 섞어 실전</button></div></div>
+<div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">DAY ${D} ${qname}</h3><div class="row"><button data-act="greset" data-v="${g.id}">다시 풀기</button><button class="hot" data-act="lcmock" data-v="${lv}">⏱ ${qs.length}문제에서 섞어 실전</button></div></div>
 ${gCards(g)}
-<div class="row" style="margin:20px 0 32px">${GI.d > 1 ? `<button data-act="giday" data-v="${n - 1}">← DAY ${GI.d - 1}</button>` : ''}${GI.d < NG ? `<button class="pri" data-act="giday" data-v="${n + 1}">DAY ${GI.d + 1} →</button>` : ''}</div>
-<h3>시험 전 총정리</h3>${lecCards([GICHUL.sum])}`;
+<div class="row" style="margin:20px 0 32px">${D > 1 ? `<button data-act="giday" data-v="${n - 1}">← DAY ${D - 1}</button>` : ''}${D < COURSE[lv].len ? `<button class="pri" data-act="giday" data-v="${n + 1}">DAY ${D + 1} →</button>` : ''}</div>`;
 }
 function vGnote() {
   if (!hasGn) return `<h2>문법 필기노트</h2>${lockCard()}`;
@@ -522,7 +550,7 @@ function vGnote() {
 function vGrammar(id) {
   const g = GRAMMAR.find(x => x.id === id);
   if (g && g.lec) return vLecture(g);
-  if (g && g.day) { GI.d = g.day; return vGichul(); }
+  if (g && g.day) { GI[g.own] = g.day; return g.own === 'gv' ? vGvoca() : vGichul(); }
   const CH = GRAMMAR.filter(x => !x.lec && !x.own);
   if (!g) return `<h2>토익 문법</h2>
 <div class="row" style="justify-content:space-between"><h3 style="margin:0">문법 총정리 8강</h3><button class="hot" data-act="lcmock" data-v="lec">⏱ 8강 문제 섞어 풀기</button></div>
@@ -573,17 +601,17 @@ function mPick(v) {
   const q = M.qs[M.i]; M.picked = q.pk = v; q.sec = 20 - Math.max(0, M.left); M.times.push(q.sec);
   const ok = v === q.ans; if (ok) M.score++;
   if (q.w) grade(byW[q.w], ok);
-  if (q.gk) { if (ok) { S.gok[q.gk] = 1; delete S.gw[q.gk]; } else S.gw[q.gk] = (S.gw[q.gk] || 0) + 1; save(); }
+  if (q.gk) { if (ok) { S.gok[q.gk] = 1; delete S.gw[q.gk]; } else S.gw[q.gk] = (S.gw[q.gk] || 0) + 1; tick(); }
   if (M.i === M.qs.length - 1) { S.mock.push({at:Date.now(), d:today(), s:M.score, n:M.qs.length, t:Math.round(M.times.reduce((a, b) => a + b, 0) / M.times.length)}); S.mock = S.mock.slice(-10); save(); }
   render();
 }
-const MSRC = [['', '어휘 + 문법'], ['lec', '문법 총정리 8강'], ...(hasGi ? [['gi', '기출 변형 문제']] : []), ...(hasGn ? [['gn', '필기노트']] : [])];
+const MSRC = [['', '어휘 + 문법'], ['lec', '문법 총정리 8강'], ...(hasGi ? [['gi', '기출 변형 문제']] : []), ...(hasGn ? [['gn', '필기노트']] : []), ...(hasGv ? [['gv', '필기 단어 짝 문제']] : [])];
 function vMock() {
   if (!M.qs) return `<h2>Part 5 실전 모의</h2>
 <p class="mute">실제 토익 Part 5처럼 어휘 문제와 문법 문제가 섞여 나와요. 900점을 노린다면 <b>문제당 20초 안에</b> 풀어야 Part 7 시간을 벌 수 있어요.</p>
 <div class="card" style="max-width:720px">
  <h3>문제 종류</h3><div class="row">${MSRC.map(([k, v]) => `<button class="chip ${M.src === k ? 'on' : ''}" data-act="msrc" data-v="${k}">${v}</button>`).join('')}</div>
- ${M.src ? '' : `<h3 style="margin-top:18px">어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], ['nor', 'gi'])}</div>`}
+ ${M.src ? '' : `<h3 style="margin-top:18px">어휘 수준</h3><div class="row">${lvChips(M.lv, 'mlv', [['all', '전체']], ['nor', 'gi', 'gv'])}</div>`}
  <h3 style="margin-top:18px">문제 수</h3><div class="row">${[10, 15, 30].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-act="mn" data-v="${n}">${n}문제</button>`).join('')}</div>
  <button class="hot" data-act="mstart" style="margin-top:16px;width:100%">시작 (문제당 20초)</button>
 </div>
@@ -672,14 +700,14 @@ function vNotes() {
 // ---------- 기기 연동 ----------
 const SYNC_ERR = {token:'토큰이 맞지 않거나 만료됐어요. 새 토큰으로 다시 연결해 주세요.', scope:'토큰에 gist 권한이 없거나 GitHub가 요청을 거절했어요. 잠시 뒤에도 그대로면 새 토큰으로 연결해 주세요.', format:'저장된 기록을 읽지 못했어요. 이 기기의 기록은 그대로 있어요.', net:'인터넷에 연결되면 다시 맞출게요. 이 기기의 기록은 그대로 있어요.'};
 const syncText = () => SYNC.status === 'ok' ? `☁️ 연동됨 · ${new Date(SYNC.at).toLocaleTimeString('ko-KR', {hour:'numeric', minute:'2-digit'})}에 맞춤` : SYNC.status ? '⚠️ ' + SYNC_ERR[SYNC.status] : '☁️ 기록을 맞추는 중…';
-const syncChip = () => `<a href="#prefs" class="small" id="syncchip" style="display:inline-block;margin-bottom:10px">${SYNC.token ? syncText() : '☁️ 휴대폰·컴퓨터 기록 연동하기'}</a>`;
-const syncCard = () => `<div class="card" id="synccard"><h3>휴대폰·컴퓨터 기록 연동</h3>${SYNC.token ? `<p id="syncst" role="status">${syncText()}</p><p class="small mute">공부하면 자동으로 저장되고, 다른 기기에서 화면을 열면 자동으로 합쳐져요.</p><div class="row"><button class="pri" data-act="syncnow">지금 맞추기</button><button data-act="syncoff">이 기기 연동 해제</button></div>`
- : `<p class="small">두 기기에서 <b>같은 GitHub 계정</b>으로 한 번씩만 해 주세요.</p><ol class="small" style="padding-left:1.3em">
+const syncChip = () => `<a href="#prefs" class="small" id="syncchip">${SYNC.token ? syncText() : '☁️ 휴대폰·컴퓨터 기록 연동하기'}</a>`;
+const syncCard = () => `<div class="card" id="synccard"><h3>휴대폰·컴퓨터 기록 연동</h3>${SYNC.token ? `<p id="syncst" role="status">${syncText()}</p><p class="small mute">공부하면 ${PEOPLE[WHO].n}의 기록으로 자동 저장되고, 상대의 공부량도 1분마다 새로 가져와요.</p><div class="row"><button class="pri" data-act="syncnow">지금 맞추기</button><button data-act="syncoff">이 기기 연동 해제</button></div>`
+ : `<p class="small">갛과 은의 모든 기기에서 <b>같은 GitHub 계정의 토큰</b>으로 한 번씩만 연결해 주세요. 그래야 대결 그래프에 서로의 공부량이 보여요. 기록은 사람마다 따로 저장돼요.</p><ol class="small" style="padding-left:1.3em">
  <li><a href="https://github.com/settings/tokens/new?scopes=gist&description=toeic-sync" target="_blank" rel="noopener">GitHub 토큰 만들기</a>를 열고 로그인해요.</li>
  <li><b>gist</b>만 체크된 것을 확인하고, 만료 기간(Expiration)을 시험 뒤로 정해요.</li>
  <li>맨 아래 <b>Generate token</b>을 누르고, <b>ghp_</b>로 시작하는 글자를 복사해 아래에 붙여 넣어요.</li></ol>
  <form id="syncf" class="row"><input id="synctk" type="password" autocomplete="off" placeholder="ghp_…" aria-label="GitHub 토큰" style="flex:1;min-width:160px"><button class="pri" id="syncb">연결</button></form><p id="syncm" class="small" role="status" style="color:var(--bad)"></p>
- <p class="small mute">기록은 본인 GitHub의 secret gist에 저장돼요. 목록에는 안 나오지만 주소를 아는 사람은 볼 수 있어요. 토큰은 이 기기에만 저장되니 다른 사람에게 보내지 마세요.</p>`}</div>`;
+ <p class="small mute">기록은 본인 GitHub의 secret gist에 저장돼요. 목록에는 안 나오지만 주소를 아는 사람은 볼 수 있어요. 토큰은 그 GitHub 계정의 gist를 읽고 고칠 수 있는 열쇠예요. 메신저로 보내지 말고 상대 기기에 직접 입력해 주고, 둘만 쓰세요.</p>`}</div>`;
 app.addEventListener('submit', async e => {
   if (e.target.id !== 'syncf') return;
   e.preventDefault();
@@ -698,11 +726,97 @@ SYNC.onMerge = () => {
 };
 SYNC.onStatus = () => { if ($('syncst')) $('syncst').textContent = syncText(); if ($('syncchip') && SYNC.token) $('syncchip').textContent = syncText(); };
 
+// ---------- 두 사람: 기록 나누기와 대결 ----------
+// 공부량 1개 = 카드 1장 넘기기 또는 문제 1개 풀기 (S.days에 날짜별로 쌓여요)
+const rivalId = () => Object.keys(PEOPLE).find(k => k !== WHO);
+const parse = k => { try { return JSON.parse(lsGet(k) || 'null'); } catch (e) { return null; } };
+const learned = b => Object.keys(b).filter(k => b[k] >= 2 && !k.startsWith('lec:')).length;
+SYNC.onRival = (w, f) => {
+  if (!Object.hasOwn(PEOPLE, w)) return;
+  const r = {days:{}, known:0, gok:0}, b = {};
+  for (const k in f) { const i = k.indexOf('|'), a = k.slice(0, i), n = k.slice(i + 1); if (a === 'days') r.days[n] = f[k]; else if (a === 'box') b[n] = f[k]; else if (a === 'gok') r.gok++; }
+  r.known = learned(b);
+  const v = JSON.stringify(r); if (v === lsGet('toeic-rival:' + w)) return;
+  try { localStorage.setItem('toeic-rival:' + w, v); } catch (e) {}
+  if (/^(#home|#duel|)$/.test(location.hash) && !/INPUT|SELECT/.test(document.activeElement.tagName) && !document.querySelector('.dlg')) render();
+};
+function person(w) {
+  if (w === WHO) return {days:S.days, known:learned(S.box), gok:Object.keys(S.gok).length};
+  const r = SYNC.token && parse('toeic-rival:' + w); if (r) return r;  // 연동 중이면 연동된 기록, 아니면 이 기기에 있는 기록
+  const s = parse(OLD_KEY + ':' + w); return s ? {days:s.days || {}, known:learned(s.box || {}), gok:Object.keys(s.gok || {}).length} : null;
+}
+const addDays = (d, n) => { d = new Date(d); d.setDate(d.getDate() + n); return d; };
+const monday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, -((d.getDay() + 6) % 7)); };
+const sumDays = (days, from) => Array.from({length:7}, (_, i) => days[ds(addDays(from, i))] || 0).reduce((a, b) => a + b, 0);
+function duel() {
+  const ids = Object.keys(PEOPLE), m = monday();
+  const P = ids.map(id => { const p = person(id) || {days:{}, known:0, gok:0, none:true}; return {id, ...PEOPLE[id], ...p, today:p.days[today()] || 0, week:sumDays(p.days, m), streak:streakOf(p.days), wins:0}; });
+  // 지난 주(월~일)까지의 전적. 둘 다 쉰 주는 세지 않아요
+  const first = P.flatMap(p => Object.keys(p.days)).sort()[0];
+  if (first) for (let w = addDays(m, -7); ds(addDays(w, 6)) >= first; w = addDays(w, -7)) { const [a, b] = P.map(p => sumDays(p.days, w)); if (a > b) P[0].wins++; else if (b > a) P[1].wins++; }
+  const me = P.find(p => p.id === WHO), ri = P.find(p => p.id !== WHO), gap = me.week - ri.week;
+  const msg = ri.none ? `아직 ${ri.n}의 기록이 없어요. ${ri.n}도 시작하면 바로 대결이에요!`
+    : !me.week && !ri.week ? '이번 주는 아직 0 대 0. 먼저 시작하는 사람이 앞서가요!'
+    : gap > 0 ? `${me.n}이 <b>${gap}개</b> 앞서고 있어요! ${ri.n}이 따라오기 전에 더 벌려요 🔥`
+    : gap < 0 ? `${ri.n}이 <b>${-gap}개</b> 앞서요. 딱 <b>${1 - gap}개</b>만 더 하면 역전! 💪` : `${me.week} 대 ${ri.week}, 동점! 지금 한 문제면 앞서가요 ⚡`;
+  return {P, msg, ri};
+}
+const duKey = p => `<i class="du-key" style="background:${p.c}"></i>${p.n}`;
+const duBars = P => { const mx = Math.max(1, ...P.map(p => p.week)); return P.map(p => `<div class="du-bar"><b>${duKey(p)}</b><div class="t"><i style="width:${p.week / mx * 80}%;background:${p.c}"></i><b>${p.week.toLocaleString()}</b></div></div>`).join(''); };
+const duelCard = () => { const {P, msg} = duel(); return `<section class="card" style="margin-top:24px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">⚔️ 이번 주 공부량 대결</h3><a href="#duel">자세히 보기 →</a></div><p style="margin:10px 0">${msg}</p>${duBars(P)}</section>`; };
+function duWeek(P) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const D = Array.from({length:7}, (_, i) => addDays(t, i - 6)), top = Math.max(1, ...D.flatMap(d => P.map(p => p.days[ds(d)] || 0)));
+  const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s * 4 >= top) || Math.ceil(top / 4), mx = step * Math.max(2, Math.ceil(top / step)), tk = Array.from({length:mx / step + 1}, (_, i) => i * step);
+  const nm = d => `${d.getMonth() + 1}/${d.getDate()} (${'일월화수목금토'[d.getDay()]})`;
+  return `<div class="du-chart"><div class="du-ax" aria-hidden="true">${tk.map(v => `<span style="bottom:${v / mx * 100}%">${v.toLocaleString()}</span>`).join('')}</div>
+<div class="du-plot">${tk.slice(1).map(v => `<div class="du-gl" style="bottom:${v / mx * 100}%"></div>`).join('')}${D.map(d => { const v = P.map(p => p.days[ds(d)] || 0); return `<button class="du-day" aria-label="${nm(d)} ${P.map((p, i) => `${p.n} ${v[i]}개`).join(', ')}">${P.map((p, i) => `<i style="height:${v[i] / mx * 100}%;background:${p.c}"></i>`).join('')}<span class="du-tip"><b>${nm(d)}</b><br>${P.map((p, i) => `${duKey(p)} ${v[i]}개`).join('<br>')}</span></button>`; }).join('')}</div>
+<div class="du-x" aria-hidden="true">${D.map((d, i) => `<span>${i === 6 ? '오늘' : '일월화수목금토'[d.getDay()]}</span>`).join('')}</div></div>`;
+}
+function vDuel() {
+  const {P, msg, ri} = duel();
+  const rows = [['오늘 공부량', 'today', '개'], ['이번 주 공부량', 'week', '개'], ['연속 학습', 'streak', '일'], ['외운 단어', 'known', '개'], ['맞힌 문법·짝 문제', 'gok', '개'], ['지난 주까지 전적', 'wins', '승']];
+  return `<h2>⚔️ ${P[0].n} vs ${P[1].n}</h2>
+<div class="grid" style="align-items:start">
+<section class="card"><h3>이번 주 공부량</h3><p>${msg}</p>${duBars(P)}<p class="small mute" style="margin-bottom:0">카드 한 장 넘기기, 문제 하나 풀기가 각각 1개예요. 매주 월요일에 새로 시작해요.</p></section>
+<section class="card"><div class="row" style="justify-content:space-between;margin-bottom:22px"><h3 style="margin:0">최근 7일</h3><span class="small">${P.map(duKey).join('&emsp;')}</span></div>${duWeek(P)}</section>
+<section class="card"><h3>항목별 비교</h3><table class="du-tb"><thead><tr><th></th>${P.map(p => `<th scope="col">${duKey(p)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, k, u]) => `<tr><th scope="row">${t}</th>${P.map((p, i) => { const win = p[k] > P[1 - i][k]; return `<td class="${win ? 'w' : ''}">${win ? '👑 ' : ''}${p[k].toLocaleString()}${u}</td>`; }).join('')}</tr>`).join('')}</tbody></table></section>
+</div>
+<div class="row" style="margin-top:20px"><a href="#learn"><button class="pri">카드 외우고 점수 올리기</button></a><a href="#quiz"><button class="hot">퀴즈로 점수 올리기</button></a>${SYNC.token ? '<button data-act="syncnow">상대 기록 새로 가져오기</button>' : ''}</div>
+${SYNC.token ? `<p class="small mute" id="syncst" role="status">${syncText()}</p>` : `<div class="tip" style="margin-top:16px">서로 다른 기기로 공부한다면 <a href="#prefs">설정의 기록 연동</a>을 두 사람 기기에 모두 연결해야 ${ri.n}의 공부량이 보여요.</div>`}`;
+}
+const whoBtns = () => Object.entries(PEOPLE).map(([k, p]) => `<button class="${k === WHO ? 'chip on' : 'chip'}" data-act="who" data-v="${k}"><i class="du-key" style="background:${p.c}"></i>${p.n}</button>`).join('');
+const whoCard = () => `<div class="card"><h3>공부하는 사람</h3><p class="small mute">이 기기에서 하는 공부는 <b>${PEOPLE[WHO].n}</b>의 기록에 쌓여요.</p><div class="row">${whoBtns()}</div></div>`;
+function vWho() {
+  const old = parse(OLD_KEY), n = old ? learned(old.box || {}) : 0;
+  return `<section class="card" style="max-width:560px;margin:8vh auto 0;text-align:center"><h2>누가 공부하나요?</h2>
+<p>기록은 사람마다 따로 쌓이고, 대결 그래프에서 서로 비교할 수 있어요.</p>
+${old ? `<div class="tip" style="margin-bottom:16px">이 기기에 있던 기록(외운 단어 ${n}개)은 <b>지금 고르는 사람</b>의 기록이 돼요. 원래 공부하던 사람을 골라 주세요.</div>` : ''}
+<div class="row" style="justify-content:center">${Object.entries(PEOPLE).map(([k, p]) => `<button data-act="who" data-v="${k}" style="flex:1;min-height:96px;font-size:34px;font-family:Jua,sans-serif;background:${p.c};color:#fff">${p.n}</button>`).join('')}</div>
+<p class="small mute" style="margin-bottom:0">나중에 설정에서 바꿀 수 있어요.</p></section>`;
+}
+async function setWho(w) {
+  if (w === WHO || !Object.hasOwn(PEOPLE, w)) return;
+  hush();
+  if (WHO && SYNC.token) { toast('기록을 저장하고 바꾸는 중…'); await Promise.race([SYNC.run(), new Promise(r => setTimeout(r, 4000))]); }
+  try {
+    const old = !WHO && lsGet(OLD_KEY);
+    if (old && !lsGet(OLD_KEY + ':' + w)) {  // 두 사람으로 나누기 전의 기록을 처음 고른 사람에게 옮기고, 원본은 백업으로 남겨요
+      localStorage.setItem(OLD_KEY + ':' + w, old);
+      const m = lsGet('toeic900-meta'); if (m) localStorage.setItem('toeic900-meta:' + w, m);
+      localStorage.setItem(OLD_KEY + '-backup', old); localStorage.removeItem(OLD_KEY);
+    }
+    localStorage.setItem('toeic-who', w);
+  } catch (e) { toast('이 브라우저에 저장하지 못했어요'); return; }
+  location.hash = 'home'; location.reload();
+}
+
 // ---------- 설정 ----------
 function vPrefs() {
   const acc = [['en-US', '미국'], ['en-GB', '영국'], ['en-AU', '호주'], ['en-CA', '캐나다']];
   const has = l => voices.some(v => v.lang.replace('_', '-') === l);
   return `<h2>설정</h2><div class="grid" style="align-items:start">
+${whoCard()}
 <div class="card"><h3>발음</h3><p class="small mute">토익 LC에는 미국·영국·호주·캐나다 발음이 섞여 나와요. 바꿔 가며 들어보세요.</p>
  <div class="row">${acc.map(a => `<button class="chip ${S.acc === a[0] ? 'on' : ''}" data-act="acc" data-v="${a[0]}">${a[1]}${voices.length && !has(a[0]) ? ' (기기에 없음)' : ''}</button>`).join('')}</div>
  <label style="display:block;margin-top:16px">말하기 속도 <b id="ratev">${S.rate.toFixed(1)}</b>배<br><input id="rate" type="range" min="0.6" max="1.3" step="0.1" value="${S.rate}" style="width:100%;border:0"></label>
@@ -716,14 +830,15 @@ ${syncCard()}</div>`;
 }
 
 // ---------- 라우터 ----------
-const NAV = ['home', 'learn', 'list', 'quiz', 'listen', 'gichul', 'grammar', 'gnote', 'trend', 'mock', 'notes', 'prefs'];
+const NAV = ['home', 'duel', 'learn', 'list', 'quiz', 'listen', 'gichul', 'grammar', 'gnote', 'gvoca', 'trend', 'mock', 'notes', 'prefs'];
 function render() {
+  if (!WHO) { app.innerHTML = vWho(); return; }
   const h = location.hash.slice(1) || 'home';
   const g = h.startsWith('grammar-') && GRAMMAR.find(x => x.id === h.slice(8)), page = NAV.includes(h) ? h : h.startsWith('grammar') ? 'grammar' : 'home';
   const base = g && g.own ? OWN[g.own] : page;
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + base));
   if (base !== 'mock') clearInterval(M.timer);
-  const v = {home:vHome, learn:vLearn, list:vList, quiz:vQuiz, listen:vListen, gichul:vGichul, grammar:() => vGrammar(h.slice(8)), gnote:vGnote, trend:vTrend, mock:vMock, notes:vNotes, prefs:vPrefs}[page];
+  const v = {home:vHome, duel:vDuel, gvoca:vGvoca, learn:vLearn, list:vList, quiz:vQuiz, listen:vListen, gichul:vGichul, grammar:() => vGrammar(h.slice(8)), gnote:vGnote, trend:vTrend, mock:vMock, notes:vNotes, prefs:vPrefs}[page];
   app.innerHTML = v();
 }
 let lastBase = '';
@@ -750,9 +865,10 @@ app.addEventListener('click', e => {
     case 'llv': L.lv = v; L.th = ''; L.day = firstDay(v); buildDeck(); render(); break;
     case 'dayGo': L.lv = dayLv(+v); L.day = +v; L.f = dayPct(+v) === 100 ? 'all' : 'todo'; L.init = 1; buildDeck(); location.hash = 'learn'; render(); scrollTo(0, 0); break;
     case 'dayTest': Q.lv = dayLv(+v); Q.day = +v; Q.type = 'mix'; Q.n = dayWords(+v).length; startQuiz(); scrollTo(0, 0); break;
-    case 'giday': GI.d = shortDay(+v); if (location.hash !== '#gichul') location.hash = 'gichul'; render(); $('gipanel').scrollIntoView({block:'start', behavior:'smooth'}); break;
-    case 'gilist': T.lv = 'gi'; T.day = +v; T.q = ''; location.hash = 'list'; break;
-    case 'gilisten': LQ.lv = 'gi'; LQ.day = +v; LQ.mode = 'word'; LQ.n = 30; startListen(); location.hash = 'listen'; break;
+    case 'giday': { const lv = dayLv(+v); GI[lv] = shortDay(+v); if (location.hash !== '#' + OWN[lv]) location.hash = OWN[lv]; } render(); $('gipanel').scrollIntoView({block:'start', behavior:'smooth'}); break;
+    case 'gilist': T.lv = dayLv(+v); T.day = +v; T.q = ''; location.hash = 'list'; break;
+    case 'who': setWho(v); break;
+    case 'gilisten': LQ.lv = dayLv(+v); LQ.day = +v; LQ.mode = 'word'; LQ.n = dayWords(+v).length; startListen(); location.hash = 'listen'; break;
     case 'planMore': { const n = planMore(); render(); if (n) toast(`${dayName(n)}을 오늘 목표에 추가했어요`); break; }
     case 'tlv': T.lv = v; T.day = 0; render(); break;
     case 'unhide': el.classList.toggle('hide'); break;
@@ -869,6 +985,6 @@ function confirmBox(msg, yes) {
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({S}));
 const setCourse = () => { T.lv = Q.lv = LQ.lv = course(); T.day = Q.day = LQ.day = 0; Q.items = LQ.items = null; L.init = 0; L.th = ''; L.deck = []; L.i = 0; };
-const boot = d => { if (!load() && d && d.S) S = {...DEF, ...d.S}; setCourse(); lastBase = location.hash.slice(1); SYNC.start(S); render(); };
+const boot = d => { if (!load() && d && d.S) S = {...DEF, ...d.S}; setCourse(); lastBase = location.hash.slice(1); if (WHO) { SYNC.who = WHO; SYNC.start(S); } render(); };
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data || {});
 }

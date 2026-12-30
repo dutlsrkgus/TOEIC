@@ -15,11 +15,12 @@ const PARAENGI = {
   }
 };
 // 이 컴퓨터에 원본 파일(norangi.js)이 없으면, 저장해 둔 단어를 꺼내 써요
-if (typeof NORANGI === 'undefined' || typeof GICHUL === 'undefined' || typeof GNOTE === 'undefined') {
+if (typeof NORANGI === 'undefined' || typeof GICHUL === 'undefined' || typeof GNOTE === 'undefined' || typeof GVOCA === 'undefined') {
   try {
     const v = JSON.parse(localStorage.getItem(PARAENGI.key) || 'null') || {};
     if (typeof NORANGI === 'undefined' && v.words && v.words.length) { window.NORANGI = v.words; window.EXTRA_EX = v.ex; }
     if (typeof GICHUL === 'undefined' && v.gichul) window.GICHUL = v.gichul;
     if (typeof GNOTE === 'undefined' && v.gnote) window.GNOTE = v.gnote;
+    if (typeof GVOCA === 'undefined' && v.gvoca) window.GVOCA = v.gvoca;
   } catch (e) {}
 }

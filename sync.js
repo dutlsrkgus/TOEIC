@@ -1,7 +1,9 @@
 // 기기 간 학습 기록 연동: 본인 GitHub 계정의 secret gist 한 개에 저장해요.
 // 항목(단어 하나, 별표 하나…)마다 마지막으로 바뀐 시각을 기록해서, 두 기기에서 따로 공부해도 합쳐져요.
 const SYNC = {
-  api: 'https://api.github.com', file: 'toeic-sync.json', wait: 5000,
+  api: 'https://api.github.com', wait: 5000, who: '', rivals: {}, onRival() {},
+  // 사람마다 파일이 따로라서 기록이 섞이지 않아요 (한 gist 안에 함께 저장)
+  name(w) { return `toeic-sync-${w}.json`; }, get file() { return this.name(this.who); }, get metaKey() { return 'toeic900-meta:' + this.who; },
   maps: ['box', 'wrong', 'star', 'gw', 'gok', 'days', 'dayDone'], sets: ['dday', 'goalDays', 'course', 'plan'],
   meta: {m:{}, mc:0}, snap: null, S: null, status: '', at: 0, busy: null, timer: 0, onMerge() {}, onStatus() {},
   get token() { try { return localStorage.getItem('toeic-sync-token') || ''; } catch (e) { return ''; } },
@@ -41,11 +43,11 @@ const SYNC = {
     if (d.f['set|plan'] === undefined) S.plan = null;
     S.mock = d.mock; this.meta = {m:d.m, mc:d.mc}; this.snap = this.flat(S); this.snapMock = S.mock.length; this.saveMeta();
   },
-  saveMeta() { try { localStorage.setItem('toeic900-meta', JSON.stringify(this.meta)); } catch (e) {} },
+  saveMeta() { try { localStorage.setItem(this.metaKey, JSON.stringify(this.meta)); } catch (e) {} },
 
   // ----- 바뀐 항목에 시각 남기기 (저장할 때마다 호출) -----
   start(S) {
-    this.S = S; try { this.meta = JSON.parse(localStorage.getItem('toeic900-meta') || 'null') || this.meta; } catch (e) {}
+    this.S = S; try { this.meta = JSON.parse(localStorage.getItem(this.metaKey) || 'null') || this.meta; } catch (e) {}
     this.snap = this.flat(S); this.snapMock = S.mock.length;
     const go = () => { if (this.token && document.visibilityState === 'visible') this.run(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') go(); else if (this.timer) this.run(); });
@@ -78,7 +80,7 @@ const SYNC = {
   },
   body(d) { return JSON.stringify({description:'토익 단어장 학습 기록 (자동 저장)', public:false, files:{[this.file]:{content:JSON.stringify(d)}}}); },
   async find(token) {
-    const l = (await this.call('/gists?per_page=100', {}, token)).filter(g => g.files[this.file]).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+    const l = (await this.call('/gists?per_page=100', {}, token)).filter(g => Object.keys(g.files).some(f => /^toeic-sync.*\.json$/.test(f))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
     return l.length ? l[0].id : (await this.call('/gists', {method:'POST', body:this.body(this.doc())}, token)).id;
   },
   async connect(token) {
@@ -95,8 +97,8 @@ const SYNC = {
       let id = localStorage.getItem('toeic-sync-id'), g;
       try { if (!id) throw Object.assign(new Error(), {code:404}); g = await this.call('/gists/' + id); }
       catch (e) { if (e.code !== 404) throw e; id = await this.find(token); localStorage.setItem('toeic-sync-id', id); g = await this.call('/gists/' + id); }
-      const file = g.files[this.file], text = file.truncated ? await (await fetch(file.raw_url)).text() : file.content;
-      const remote = JSON.parse(text);
+      const read = async n => { const file = g.files[n]; return file ? JSON.parse(file.truncated ? await (await fetch(file.raw_url)).text() : file.content) : null; };
+      const remote = await read(this.file) || {v:1, f:{}, m:{}, mc:0, mock:[]};
       if (!remote || !remote.f || !remote.m || !Array.isArray(remote.mock)) throw new Error('format');
       if (this.token !== token) return;
       const before = this.doc(), merged = this.merge(before, remote);
@@ -104,6 +106,11 @@ const SYNC = {
       const mine = this.doc();
       if (this.canon(mine) !== this.canon(remote)) await this.call('/gists/' + id, {method:'PATCH', body:this.body(mine)});
       this.at = Date.now(); this.status = 'ok';
+      // 상대 기록은 읽기만 해요. 못 읽어도 내 기록 저장에는 영향이 없어요
+      for (const n of Object.keys(g.files)) {
+        const w = (n.match(/^toeic-sync-(\w+)\.json$/) || [])[1]; if (!w || w === this.who) continue;
+        try { const d = await read(n); if (d && d.f) this.onRival(w, d.f); } catch (e) {}
+      }
     } catch (e) {
       this.status = e.code === 401 ? 'token' : e.code === 403 || e.code === 404 ? 'scope' : e.message === 'format' || e instanceof SyntaxError ? 'format' : 'net';
     }
